@@ -40,7 +40,7 @@ LDFLAGS="-L$PSPDEV/psp/lib -L$PSPSDK/lib -Wl,-zmax-page-size=128"
 # SDK stub libraries last (matching $(PSPSDK)/lib/build.mak).
 FLAC_LIBS="-lFLAC"
 [ -f "$PSPDEV/psp/lib/libogg.a" ] && FLAC_LIBS="-lFLAC -logg"
-LIBS="$FLAC_LIBS -ljpeg -lpng16 -lz -lm -lpspgu -lpspmp3 -lpspaudio -lpsputility -lpsppower \
+LIBS="$FLAC_LIBS -ljpeg -lpng16 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsputility -lpsppower \
   -lpspdebug -lpspdisplay -lpspge -lpspctrl -lpspnet -lpspnet_apctl"
 
 echo ">> compiling"

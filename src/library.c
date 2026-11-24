@@ -9,6 +9,7 @@
 #include "mp3meta.h"
 #include "metacache.h"
 #include "flac.h"
+#include "m4a.h"
 
 #define MAX_TRACKS_PER_RECORD 4000
 
@@ -68,7 +69,8 @@ static int has_ext(const char *name, const char *ext)
 
 static int is_audio_file(const char *name)
 {
-    return has_ext(name, "mp3") || has_ext(name, "flac");
+    return has_ext(name, "mp3") || has_ext(name, "flac") ||
+           has_ext(name, "m4a") || has_ext(name, "m4b");
 }
 
 static int ci_starts(const char *s, const char *prefix)
@@ -619,6 +621,16 @@ void record_load_metadata(Record *r)
             if (flac_is_file(t->path)) {
                 int dur = 0;
                 if (flac_read_metadata(t->path, &tag, &dur)) {
+                    scopy(m.title,  NAME_LEN, tag.title);
+                    scopy(m.artist, NAME_LEN, tag.artist);
+                    scopy(m.album,  NAME_LEN, tag.album);
+                    m.track_no = tag.track;
+                    m.year     = tag.year;
+                }
+                m.duration_sec = dur;
+            } else if (m4a_is_file(t->path)) {
+                int dur = 0;
+                if (m4a_read_metadata(t->path, &tag, &dur)) {
                     scopy(m.title,  NAME_LEN, tag.title);
                     scopy(m.artist, NAME_LEN, tag.artist);
                     scopy(m.album,  NAME_LEN, tag.album);
