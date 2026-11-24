@@ -10,6 +10,7 @@
 #include <stdio.h>
 
 #include "audio.h"
+#include "flac.h"
 
 #define MP3_BUF_SIZE (16 * 1024)
 #define PCM_BUF_SIZE (9216)
@@ -39,7 +40,7 @@ static volatile int g_band_q[AUDIO_BANDS];
 
 enum {
     AERR_NONE = 0, AERR_OPEN, AERR_RESERVE, AERR_INIT,
-    AERR_RESRC, AERR_ALLOC, AERR_THREAD, AERR_SRC
+    AERR_RESRC, AERR_ALLOC, AERR_THREAD, AERR_SRC, AERR_FLAC
 };
 static volatile int g_err_where = AERR_NONE;
 static volatile int g_err_code  = 0;
@@ -172,7 +173,7 @@ static void analyze_pcm(const short *buf, int frames, float *lp, float *lpb)
     publish_bands(band);
 }
 
-static void play_file(const char *path, int total)
+static void play_mp3_file(const char *path, int total)
 {
     float lpf = 0.0f;
     float lpb[BAND_LP] = {0};
@@ -323,6 +324,86 @@ static void play_file(const char *path, int total)
     { int k; for (k = 0; k < AUDIO_BANDS; k++) g_band_q[k] = 0; }
 }
 
+static void play_flac_file(const char *path, int total)
+{
+    float lpf = 0.0f;
+    float lpb[BAND_LP] = {0};
+    int rate, dur;
+    long long played = 0;
+
+    if (flac_open(path) < 0) {
+        set_err(AERR_FLAC, 0);
+        g_state = AUDIO_STOPPED;
+        return;
+    }
+
+    rate = flac_sample_rate();
+    if (rate <= 0) rate = 44100;
+    dur = flac_duration_sec();
+
+    g_total_sec  = (total > 0) ? total : ((dur > 0) ? dur : 0);
+    g_elapsed_ms = 0;
+    g_finished   = 0;
+    set_err(AERR_NONE, 0);
+    g_state      = AUDIO_PLAYING;
+    lock(); g_seek_req = 0; unlock();
+
+    for (;;) {
+        int req, do_seek, seek_ms;
+        short *buf = NULL;
+        int valid_frames, spc = 0;
+
+        lock();
+        req = g_req;
+        if (req == REQ_STOP) { g_req = REQ_NONE; unlock(); break; }
+        if (req == REQ_PLAY) { unlock(); break; }
+        if (req == REQ_PAUSE)       { g_req = REQ_NONE; g_state = AUDIO_PAUSED; }
+        else if (req == REQ_RESUME) { g_req = REQ_NONE; g_state = AUDIO_PLAYING; }
+        do_seek = g_seek_req; seek_ms = g_seek_ms; g_seek_req = 0;
+        unlock();
+
+        if (do_seek) {
+            if (flac_seek_ms(seek_ms) >= 0) {
+                played = (long long)seek_ms * rate / 1000;
+                g_elapsed_ms = seek_ms;
+            }
+        }
+
+        if (g_state == AUDIO_PAUSED) { sceKernelDelayThread(12000); continue; }
+
+        valid_frames = flac_decode(&buf, &spc);
+        if (valid_frames <= 0) {
+            if (flac_eof()) { g_finished = 1; break; }
+            sceKernelDelayThread(2000);
+            continue;
+        }
+
+        if (spc <= 0 || !buf) continue;
+        analyze_pcm(buf, valid_frames, &lpf, lpb);
+        {
+            int sr = src_ensure(spc, rate);
+            if (sr < 0) { set_err(AERR_SRC, sr); sceKernelDelayThread(2000); continue; }
+        }
+        sceAudioSRCOutputBlocking(PSP_AUDIO_VOLUME_MAX, buf);
+
+        played += valid_frames;
+        g_elapsed_ms = (int)(played * 1000 / rate);
+    }
+
+    flac_close();
+    g_state = AUDIO_STOPPED;
+    g_level_q = 0; g_bass_q = 0;
+    { int k; for (k = 0; k < AUDIO_BANDS; k++) g_band_q[k] = 0; }
+}
+
+static void play_file(const char *path, int total)
+{
+    if (flac_is_file(path))
+        play_flac_file(path, total);
+    else
+        play_mp3_file(path, total);
+}
+
 static int audio_thread(SceSize args, void *argp)
 {
     (void)args; (void)argp;
@@ -376,7 +457,7 @@ int audio_init(void)
 
     g_thread_run = 1;
     g_thread = sceKernelCreateThread("audio_thread", audio_thread,
-                                     0x12, 0x10000, 0, NULL);
+                                     0x12, 0x20000, 0, NULL);
     if (g_thread < 0) { set_err(AERR_THREAD, g_thread); return -1; }
     sceKernelStartThread(g_thread, 0, NULL);
     return 0;
@@ -496,6 +577,7 @@ int audio_last_error(char *out, int n)
         case AERR_ALLOC:   label = "OUT OF MEMORY";     break;
         case AERR_THREAD:  label = "AUDIO THREAD FAIL"; break;
         case AERR_SRC:     label = "AUDIO OUT FAILED";  break;
+        case AERR_FLAC:    label = "FLAC DECODE FAIL";  break;
         default:           label = "AUDIO ERROR";       break;
     }
     if (code) snprintf(out, n, "%s (%08X)", label, (unsigned int)code);

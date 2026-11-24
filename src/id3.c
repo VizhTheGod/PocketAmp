@@ -4,6 +4,7 @@
 #include <ctype.h>
 
 #include "id3.h"
+#include "flac.h"
 
 #define MAX_TAG_BYTES (8 * 1024 * 1024)
 
@@ -216,6 +217,8 @@ int id3_read_album(const char *path, char *out, int outsz)
     int found = 0;
 
     if (outsz > 0) out[0] = '\0';
+    if (flac_is_file(path))
+        return flac_read_album(path, out, outsz);
     f = fopen(path, "rb");
     if (!f) return 0;
 
@@ -272,6 +275,8 @@ int id3_read(const char *path, ID3Tag *out)
     int got = 0;
 
     memset(out, 0, sizeof(*out));
+    if (flac_is_file(path))
+        return flac_read_metadata(path, out, NULL);
     f = fopen(path, "rb");
     if (!f) return 0;
 

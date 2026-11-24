@@ -8,6 +8,7 @@
 #include "id3.h"
 #include "mp3meta.h"
 #include "metacache.h"
+#include "flac.h"
 
 #define MAX_TRACKS_PER_RECORD 4000
 
@@ -63,6 +64,11 @@ static int has_ext(const char *name, const char *ext)
         if (tolower((unsigned char)name[n - e + i]) != tolower((unsigned char)ext[i]))
             return 0;
     return 1;
+}
+
+static int is_audio_file(const char *name)
+{
+    return has_ext(name, "mp3") || has_ext(name, "flac");
 }
 
 static int ci_starts(const char *s, const char *prefix)
@@ -193,7 +199,7 @@ static void scan_album(Record *r, const char *dir, const char *display_name)
     memset(&de, 0, sizeof(de));
     while (sceIoDread(d, &de) > 0) {
         if (de.d_name[0] && !is_hidden(de.d_name) && !is_dirent_dir(&de)) {
-            if (has_ext(de.d_name, "mp3")) {
+            if (is_audio_file(de.d_name)) {
                 Track *t = push_track(r);
                 if (t) {
                     path_join(t->path, MAX_PATH_LEN, dir, de.d_name);
@@ -247,7 +253,7 @@ static int scan_folder_tree(FolderNode *node, const char *dir,
                 char (*n2)[NAME_LEN] =
                     (char (*)[NAME_LEN])realloc(subdirs, (nsub + 1) * NAME_LEN);
                 if (n2) { subdirs = n2; scopy(subdirs[nsub], NAME_LEN, de.d_name); nsub++; }
-            } else if (has_ext(de.d_name, "mp3")) {
+            } else if (is_audio_file(de.d_name)) {
                 if (!rec) {
                     rec = (Record *)calloc(1, sizeof(Record));
                     if (rec) {
@@ -542,7 +548,7 @@ static void scan_root(Library *lib, const char *root, Record *loose, int *have_l
             scan_playlist(&tmp, sub);
             if (tmp.track_count > 0) place_record(lib, &tmp);
             else free(tmp.tracks);
-        } else if (has_ext(nm, "mp3")) {
+        } else if (is_audio_file(nm)) {
 
             Track *t;
             if (!*have_loose) {
@@ -610,14 +616,26 @@ void record_load_metadata(Record *r)
         if (!metacache_get(t->path, &m)) {
             ID3Tag tag;
             memset(&m, 0, sizeof(m));
-            if (id3_read(t->path, &tag)) {
-                scopy(m.title,  NAME_LEN, tag.title);
-                scopy(m.artist, NAME_LEN, tag.artist);
-                scopy(m.album,  NAME_LEN, tag.album);
-                m.track_no = tag.track;
-                m.year     = tag.year;
+            if (flac_is_file(t->path)) {
+                int dur = 0;
+                if (flac_read_metadata(t->path, &tag, &dur)) {
+                    scopy(m.title,  NAME_LEN, tag.title);
+                    scopy(m.artist, NAME_LEN, tag.artist);
+                    scopy(m.album,  NAME_LEN, tag.album);
+                    m.track_no = tag.track;
+                    m.year     = tag.year;
+                }
+                m.duration_sec = dur;
+            } else {
+                if (id3_read(t->path, &tag)) {
+                    scopy(m.title,  NAME_LEN, tag.title);
+                    scopy(m.artist, NAME_LEN, tag.artist);
+                    scopy(m.album,  NAME_LEN, tag.album);
+                    m.track_no = tag.track;
+                    m.year     = tag.year;
+                }
+                m.duration_sec = mp3_estimate_duration_sec(t->path);
             }
-            m.duration_sec = mp3_estimate_duration_sec(t->path);
             metacache_put(t->path, &m);
         }
 

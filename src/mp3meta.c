@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "mp3meta.h"
+#include "flac.h"
 
 static const int br_v1l3[16] = {0, 32, 40, 48, 56, 64, 80, 96,
                                 112, 128, 160, 192, 224, 256, 320, 0};
@@ -23,6 +24,9 @@ int mp3_estimate_duration_sec(const char *path)
     unsigned char hdr[10];
     unsigned char *buf;
     int result = 0;
+
+    if (flac_is_file(path))
+        return flac_probe_duration_sec(path);
 
     f = fopen(path, "rb");
     if (!f) return 0;
