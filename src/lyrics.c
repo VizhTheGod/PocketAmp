@@ -20,16 +20,15 @@ static char *trim(char *s)
 static char *clean_dup(const char *src)
 {
     int n = (int)strlen(src), i, j = 0, intag = 0;
-    char *out = (char *)malloc(n + 1);
+    char *out = (char *)malloc((size_t)n + 1);
     if (!out) return NULL;
     for (i = 0; i < n; i++) {
         unsigned char c = (unsigned char)src[i];
         if (c == '<') { intag = 1; continue; }
         if (c == '>') { intag = 0; continue; }
         if (intag) continue;
-        if (c >= 0x20 && c < 0x7F) out[j++] = (char)c;
-        else if (c == '\t')        out[j++] = ' ';
-
+        if (c >= 0x20 && c != 0x7F) out[j++] = (char)c;
+        else if (c == '\t')         out[j++] = ' ';
     }
     while (j > 0 && out[j - 1] == ' ') j--;
     out[j] = '\0';

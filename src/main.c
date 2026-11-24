@@ -18,7 +18,12 @@ PSP_MODULE_INFO("2TUFFwav", 0, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-static const char *const MUSIC_ROOTS[] = { "ms0:/MUSIC", "ef0:/MUSIC" };
+static const char *const MUSIC_ROOTS[] = {
+    "ms0:/MUSIC",
+    "ms0:/PSP/MUSIC",
+    "ef0:/MUSIC",
+    "ef0:/PSP/MUSIC"
+};
 #define NUM_MUSIC_ROOTS ((int)(sizeof(MUSIC_ROOTS) / sizeof(MUSIC_ROOTS[0])))
 
 static volatile int g_running = 1;
@@ -71,6 +76,10 @@ int main(int argc, char *argv[])
     g_app.preview_for = -1;
     library_scan(&g_app.lib, MUSIC_ROOTS, NUM_MUSIC_ROOTS);
     favorites_attach(&g_app.lib);
+    if (g_app.lib.album_count == 0) {
+        if (g_app.lib.playlist_count > 0)     g_app.mode = MODE_PLAYLISTS;
+        else if (g_app.lib.tree_count > 0)    g_app.mode = MODE_TREES;
+    }
 
     while (g_running) {
         SceCtrlData pad;

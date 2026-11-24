@@ -5,9 +5,9 @@
 #include "metacache.h"
 
 #define MC_MAGIC   0x434D5432u 
-#define MC_VERSION 1u
+#define MC_VERSION 4u
 #define MC_PATH    512
-#define MC_STR     128
+#define MC_STR     256
 #define MC_MAX     8000         
 
 typedef struct {

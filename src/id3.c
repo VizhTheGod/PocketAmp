@@ -1,3 +1,4 @@
+#include <pspiofilemgr.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,17 +13,49 @@
 static void strcpy_safe(char *dst, int dstsz, const char *src)
 {
     int i = 0;
+    if (dstsz <= 0) return;
     while (src[i] && i < dstsz - 1) { dst[i] = src[i]; i++; }
     dst[i] = '\0';
+}
+
+static int put_utf8(char *out, int *n, int size, unsigned int c)
+{
+    char tmp[4];
+    int len;
+    if (c < 0x80) {
+        tmp[0] = (char)c;
+        len = 1;
+    } else if (c < 0x800) {
+        tmp[0] = (char)(0xC0 | (c >> 6));
+        tmp[1] = (char)(0x80 | (c & 0x3F));
+        len = 2;
+    } else if (c < 0x10000) {
+        tmp[0] = (char)(0xE0 | (c >> 12));
+        tmp[1] = (char)(0x80 | ((c >> 6) & 0x3F));
+        tmp[2] = (char)(0x80 | (c & 0x3F));
+        len = 3;
+    } else {
+        tmp[0] = (char)(0xF0 | (c >> 18));
+        tmp[1] = (char)(0x80 | ((c >> 12) & 0x3F));
+        tmp[2] = (char)(0x80 | ((c >> 6) & 0x3F));
+        tmp[3] = (char)(0x80 | (c & 0x3F));
+        len = 4;
+    }
+    if (*n + len >= size) return 0;
+    memcpy(out + *n, tmp, (size_t)len);
+    *n += len;
+    return 1;
 }
 
 static void copy_fixed(char *dst, int dstsz, const char *src, int n)
 {
     int o = 0, i;
+    if (dstsz <= 0) return;
     for (i = 0; i < n && o < dstsz - 1; i++) {
         unsigned char c = (unsigned char)src[i];
         if (c == 0) break;
-        dst[o++] = (c >= 32 && c < 128) ? (char)c : '?';
+        if (c >= 0x20 && c != 0x7F)
+            dst[o++] = (char)c;
     }
     while (o > 0 && dst[o - 1] == ' ') o--;
     dst[o] = '\0';
@@ -30,7 +63,6 @@ static void copy_fixed(char *dst, int dstsz, const char *src, int n)
 
 static int mime_is_jpeg(const char *s)
 {
-
     int i;
     for (i = 0; s[i]; i++) {
         if (tolower((unsigned char)s[i]) == 'j' &&
@@ -42,7 +74,6 @@ static int mime_is_jpeg(const char *s)
 
 static int mime_is_png(const char *s)
 {
-
     int i;
     for (i = 0; s[i]; i++) {
         if (tolower((unsigned char)s[i]) == 'p' &&
@@ -59,31 +90,75 @@ static void decode_text(int enc, const unsigned char *s, long len,
     int o = 0;
     long i = 0;
 
+    if (outsz <= 0) return;
+    out[0] = '\0';
     if (len < 0) len = 0;
 
     if (enc == 1 || enc == 2) {
+        /* UTF-16 with BOM (1) or UTF-16BE (2) -> convert to UTF-8 */
         int be = (enc == 2);
         if (enc == 1 && len >= 2) {
-            if (s[0] == 0xFF && s[1] == 0xFE) { be = 0; i = 2; }
+            if (s[0] == 0xFF && s[1] == 0xFE)      { be = 0; i = 2; }
             else if (s[0] == 0xFE && s[1] == 0xFF) { be = 1; i = 2; }
         }
-        for (; i + 1 < len && o < outsz - 1; i += 2) {
-            unsigned int u = be ? ((s[i] << 8) | s[i + 1])
-                                : ((s[i + 1] << 8) | s[i]);
+        for (; i + 1 < len; i += 2) {
+            unsigned int u = be ? (((unsigned int)s[i] << 8) | s[i + 1])
+                                : (((unsigned int)s[i + 1] << 8) | s[i]);
             if (u == 0) break;
-            if (u >= 32 && u < 128) out[o++] = (char)u;
-            else if (u >= 128 && (o == 0 || out[o - 1] != '?')) out[o++] = '?';
+            if (u >= 0xD800 && u < 0xDC00 && i + 3 < len) {
+                unsigned int lo = be ? (((unsigned int)s[i + 2] << 8) | s[i + 3])
+                                     : (((unsigned int)s[i + 3] << 8) | s[i + 2]);
+                if (lo >= 0xDC00 && lo < 0xE000) {
+                    u = 0x10000u + ((u - 0xD800u) << 10) + (lo - 0xDC00u);
+                    i += 2;
+                }
+            }
+            if (u < 0x20) continue;
+            if (!put_utf8(out, &o, outsz, u)) break;
         }
-    } else {
+    } else if (enc == 3) {
+        /* UTF-8 */
         for (; i < len && o < outsz - 1; i++) {
             unsigned char c = s[i];
             if (c == 0) break;
-            if (c >= 32 && c < 128) out[o++] = (char)c;
-            else if (c >= 128 && (o == 0 || out[o - 1] != '?')) out[o++] = '?';
+            if (c >= 0x20 && c != 0x7F)
+                out[o++] = (char)c;
+        }
+    } else {
+        /* ISO-8859-1 or raw UTF-8 in enc==0 tags */
+        int looks_utf8 = 0;
+        long k;
+        for (k = 0; k < len && s[k]; k++) {
+            if ((s[k] & 0xE0) == 0xC0 && k + 1 < len && (s[k + 1] & 0xC0) == 0x80) {
+                looks_utf8 = 1;
+                break;
+            }
+            if ((s[k] & 0xF0) == 0xE0 && k + 2 < len &&
+                (s[k + 1] & 0xC0) == 0x80 && (s[k + 2] & 0xC0) == 0x80) {
+                looks_utf8 = 1;
+                break;
+            }
+        }
+        if (looks_utf8) {
+            for (; i < len && o < outsz - 1; i++) {
+                unsigned char c = s[i];
+                if (c == 0) break;
+                if (c >= 0x20 && c != 0x7F)
+                    out[o++] = (char)c;
+            }
+        } else {
+            for (; i < len; i++) {
+                unsigned char c = s[i];
+                if (c == 0) break;
+                if (c < 0x20 || c == 0x7F) continue;
+                if (!put_utf8(out, &o, outsz, c)) break;
+            }
         }
     }
     out[o] = '\0';
-    while (o > 0 && out[o - 1] == ' ') out[--o] = '\0';
+    while (o > 0 && (out[o - 1] == ' ' || out[o - 1] == '\t' ||
+                     out[o - 1] == '\r' || out[o - 1] == '\n'))
+        out[--o] = '\0';
 }
 
 static void extract_pic(const unsigned char *d, long fsize, int major,
@@ -94,7 +169,6 @@ static void extract_pic(const unsigned char *d, long fsize, int major,
     int is_img = 0;
 
     if (major == 2) {
-
         char fmt[4] = {0};
         if (fsize >= 4) { memcpy(fmt, d + 1, 3); i = 4; }
         if ((fmt[0] == 'J' || fmt[0] == 'j') && (fmt[1] == 'P' || fmt[1] == 'p'))
@@ -132,7 +206,7 @@ static void parse_v2(const unsigned char *tag, long size, int major,
                      ID3Tag *t, long body_start)
 {
     long p = body_start;
-    int idlen  = (major == 2) ? 3 : 4;
+    int idlen   = (major == 2) ? 3 : 4;
     int headlen = (major == 2) ? 6 : 10;
 
     while (p + headlen <= size) {
@@ -158,7 +232,7 @@ static void parse_v2(const unsigned char *tag, long size, int major,
         d = tag + datap;
 
         if (id[0] == 'T') {
-            char val[128];
+            char val[256];
             decode_text(d[0], d + 1, fsize - 1, val, sizeof(val));
             if (!strcmp(id, "TIT2") || !strcmp(id, "TT2")) strcpy_safe(t->title, sizeof(t->title), val);
             else if (!strcmp(id, "TPE1") || !strcmp(id, "TP1")) strcpy_safe(t->artist, sizeof(t->artist), val);
@@ -210,55 +284,116 @@ static int parse_album_v2(const unsigned char *tag, long avail, int major,
     return 0;
 }
 
+enum { ID3_FMT_MP3 = 0, ID3_FMT_FLAC = 1, ID3_FMT_M4A = 2 };
+
+static int has_ext_ci(const char *path, const char *ext)
+{
+    size_t n, e, i;
+    if (!path || !ext) return 0;
+    n = strlen(path);
+    e = strlen(ext);
+    while (n > 0 && (path[n - 1] == ' ' || path[n - 1] == '\r' || path[n - 1] == '\n'))
+        n--;
+    if (n < e + 1 || path[n - e - 1] != '.') return 0;
+    for (i = 0; i < e; i++)
+        if (tolower((unsigned char)path[n - e + i]) != tolower((unsigned char)ext[i]))
+            return 0;
+    return 1;
+}
+
+static int detect_format_magic(SceUID fd, const unsigned char *h, int rd, const char *path)
+{
+    if (rd >= 4 && h[0] == 'f' && h[1] == 'L' && h[2] == 'a' && h[3] == 'C')
+        return ID3_FMT_FLAC;
+    if (rd >= 10 && h[0] == 'I' && h[1] == 'D' && h[2] == '3' && fd >= 0) {
+        long start = 10 + (((long)(h[6] & 0x7f) << 21) |
+                           ((long)(h[7] & 0x7f) << 14) |
+                           ((long)(h[8] & 0x7f) << 7)  |
+                           (long)(h[9] & 0x7f));
+        unsigned char sig[4];
+        if (h[5] & 0x10) start += 10;
+        if (start > 0 &&
+            sceIoLseek32(fd, start, PSP_SEEK_SET) == start &&
+            sceIoRead(fd, sig, 4) == 4 &&
+            sig[0] == 'f' && sig[1] == 'L' && sig[2] == 'a' && sig[3] == 'C') {
+            return ID3_FMT_FLAC;
+        }
+        sceIoLseek32(fd, 10, PSP_SEEK_SET);
+    }
+    if (rd >= 8 &&
+        (memcmp(h + 4, "ftyp", 4) == 0 ||
+         memcmp(h + 4, "moov", 4) == 0 ||
+         memcmp(h + 4, "wide", 4) == 0 ||
+         memcmp(h + 4, "free", 4) == 0 ||
+         memcmp(h + 4, "skip", 4) == 0))
+        return ID3_FMT_M4A;
+    if (has_ext_ci(path, "flac") || has_ext_ci(path, "fla"))
+        return ID3_FMT_FLAC;
+    if (has_ext_ci(path, "m4a") || has_ext_ci(path, "m4b") || has_ext_ci(path, "aac"))
+        return ID3_FMT_M4A;
+    return ID3_FMT_MP3;
+}
+
 int id3_read_album(const char *path, char *out, int outsz)
 {
     enum { CAP = 16 * 1024 };
-    FILE *f;
-    unsigned char h[10];
+    SceUID fd;
+    unsigned char h[12];
+    int rd, fmt;
     int found = 0;
 
     if (outsz > 0) out[0] = '\0';
-    if (flac_is_file(path))
-        return flac_read_album(path, out, outsz);
-    if (m4a_is_file(path))
-        return m4a_read_album(path, out, outsz);
-    f = fopen(path, "rb");
-    if (!f) return 0;
+    if (!path || !path[0]) return 0;
 
-    if (fread(h, 1, 10, f) == 10 && h[0] == 'I' && h[1] == 'D' && h[2] == '3') {
+    fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+    if (fd < 0) return 0;
+
+    rd = sceIoRead(fd, h, 12);
+    fmt = detect_format_magic(fd, h, rd, path);
+    if (fmt == ID3_FMT_FLAC) {
+        sceIoClose(fd);
+        return flac_read_album(path, out, outsz);
+    }
+    if (fmt == ID3_FMT_M4A) {
+        sceIoClose(fd);
+        return m4a_read_album(path, out, outsz);
+    }
+
+    if (rd >= 10 && h[0] == 'I' && h[1] == 'D' && h[2] == '3') {
+        sceIoLseek32(fd, 10, PSP_SEEK_SET);
         int major = h[3];
         int flags = h[5];
         long size = ((long)(h[6] & 0x7f) << 21) | ((h[7] & 0x7f) << 14) |
                     ((h[8] & 0x7f) << 7) | (h[9] & 0x7f);
         if (size > 0) {
             long cap = (size < CAP) ? size : CAP;
-            unsigned char *tag = (unsigned char *)malloc(cap);
+            unsigned char *tag = (unsigned char *)malloc((size_t)cap);
             if (tag) {
-                long rd = (long)fread(tag, 1, cap, f);
+                long rd = (long)sceIoRead(fd, tag, (SceSize)cap);
                 long body = 0;
-                if ((flags & 0x40) && rd >= 4) {
-                    if (major == 4)
-                        body = ((long)(tag[0] & 0x7f) << 21) | ((tag[1] & 0x7f) << 14) |
-                               ((tag[2] & 0x7f) << 7) | (tag[3] & 0x7f);
-                    else
-                        body = 4 + (((long)tag[0] << 24) | ((long)tag[1] << 16) |
-                                    ((long)tag[2] << 8) | tag[3]);
-                    if (body < 0 || body >= rd) body = 0;
+                if (rd > 0) {
+                    if ((flags & 0x40) && rd >= 4) {
+                        if (major == 4)
+                            body = ((long)(tag[0] & 0x7f) << 21) | ((tag[1] & 0x7f) << 14) |
+                                   ((tag[2] & 0x7f) << 7) | (tag[3] & 0x7f);
+                        else
+                            body = 4 + (((long)tag[0] << 24) | ((long)tag[1] << 16) |
+                                        ((long)tag[2] << 8) | tag[3]);
+                        if (body < 0 || body >= rd) body = 0;
+                    }
+                    if (parse_album_v2(tag, rd, major, body, out, outsz)) found = 1;
                 }
-                if (parse_album_v2(tag, rd, major, body, out, outsz)) found = 1;
                 free(tag);
             }
         }
     }
 
     if (!found) {
-        long filesize;
-        fseek(f, 0, SEEK_END);
-        filesize = ftell(f);
+        long filesize = (long)sceIoLseek32(fd, 0, PSP_SEEK_END);
         if (filesize >= 128) {
             unsigned char v1[128];
-            fseek(f, filesize - 128, SEEK_SET);
-            if (fread(v1, 1, 128, f) == 128 &&
+            sceIoLseek32(fd, filesize - 128, PSP_SEEK_SET);
+            if (sceIoRead(fd, v1, 128) == 128 &&
                 v1[0] == 'T' && v1[1] == 'A' && v1[2] == 'G') {
                 copy_fixed(out, outsz, (char *)v1 + 63, 30);
                 if (out[0]) found = 1;
@@ -266,33 +401,43 @@ int id3_read_album(const char *path, char *out, int outsz)
         }
     }
 
-    fclose(f);
+    sceIoClose(fd);
     return found;
 }
 
 int id3_read(const char *path, ID3Tag *out)
 {
-    FILE *f;
-    unsigned char h[10];
+    SceUID fd;
+    unsigned char h[12];
     long filesize;
-    int got = 0;
+    int rd, fmt, got = 0;
 
     memset(out, 0, sizeof(*out));
-    if (flac_is_file(path))
-        return flac_read_metadata(path, out, NULL);
-    if (m4a_is_file(path))
-        return m4a_read_metadata(path, out, NULL);
-    f = fopen(path, "rb");
-    if (!f) return 0;
+    if (!path || !path[0]) return 0;
 
-    if (fread(h, 1, 10, f) == 10 && h[0] == 'I' && h[1] == 'D' && h[2] == '3') {
+    fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+    if (fd < 0) return 0;
+
+    rd = sceIoRead(fd, h, 12);
+    fmt = detect_format_magic(fd, h, rd, path);
+    if (fmt == ID3_FMT_FLAC) {
+        sceIoClose(fd);
+        return flac_read_metadata(path, out, NULL);
+    }
+    if (fmt == ID3_FMT_M4A) {
+        sceIoClose(fd);
+        return m4a_read_metadata(path, out, NULL);
+    }
+
+    if (rd >= 10 && h[0] == 'I' && h[1] == 'D' && h[2] == '3') {
+        sceIoLseek32(fd, 10, PSP_SEEK_SET);
         int major = h[3];
         int flags = h[5];
         long size = ((long)(h[6] & 0x7f) << 21) | ((h[7] & 0x7f) << 14) |
                     ((h[8] & 0x7f) << 7) | (h[9] & 0x7f);
         if (size > 0 && size < MAX_TAG_BYTES) {
-            unsigned char *tag = (unsigned char *)malloc(size);
-            if (tag && fread(tag, 1, size, f) == (size_t)size) {
+            unsigned char *tag = (unsigned char *)malloc((size_t)size);
+            if (tag && sceIoRead(fd, tag, (SceSize)size) == size) {
                 long body = 0;
                 if (flags & 0x40) {
                     if (major == 4)
@@ -311,12 +456,11 @@ int id3_read(const char *path, ID3Tag *out)
         }
     }
 
-    fseek(f, 0, SEEK_END);
-    filesize = ftell(f);
+    filesize = (long)sceIoLseek32(fd, 0, PSP_SEEK_END);
     if (filesize >= 128) {
         unsigned char v1[128];
-        fseek(f, filesize - 128, SEEK_SET);
-        if (fread(v1, 1, 128, f) == 128 &&
+        sceIoLseek32(fd, filesize - 128, PSP_SEEK_SET);
+        if (sceIoRead(fd, v1, 128) == 128 &&
             v1[0] == 'T' && v1[1] == 'A' && v1[2] == 'G') {
             if (!out->title[0])  copy_fixed(out->title, sizeof(out->title), (char *)v1 + 3, 30);
             if (!out->artist[0]) copy_fixed(out->artist, sizeof(out->artist), (char *)v1 + 33, 30);
@@ -331,7 +475,7 @@ int id3_read(const char *path, ID3Tag *out)
         }
     }
 
-    fclose(f);
+    sceIoClose(fd);
 
     if (out->has_art) out->art_offset += 10;
     return got;

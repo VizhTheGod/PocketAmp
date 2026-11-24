@@ -10,6 +10,11 @@ void text_shutdown(void);
 void     text_set_face(FontFace face);
 FontFace text_current_face(void);
 
+/* Decodes a UTF-8 string (including Vietnamese NFC precomposed characters and
+ * macOS NFD combining diacritics) into a clean printable ASCII string for UI
+ * rendering, without modifying original file paths. Returns length written. */
+int  text_to_ascii(const char *src, char *dst, int dstsz);
+
 int  font_cw(Font f);
 int  font_ch(Font f);
 int  text_w(Font f, const char *s);

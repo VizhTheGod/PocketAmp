@@ -3,9 +3,9 @@
 
 
 typedef struct {
-    char title[128];
-    char artist[128];
-    char album[128];
+    char title[256];
+    char artist[256];
+    char album[256];
     int  track_no;
     int  year;
     int  duration_sec;

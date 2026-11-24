@@ -4,6 +4,7 @@
 #include <pspmp3.h>
 #include <pspiofilemgr.h>
 #include <psputility.h>
+#include <psppower.h>
 
 #include <malloc.h>
 #include <string.h>
@@ -328,13 +329,20 @@ static void play_mp3_file(const char *path, int total)
 
 static void play_flac_file(const char *path, int total)
 {
+    static short __attribute__((aligned(64))) out_buf[2][FLAC_OUT_SPC * 2];
+    int buf_idx = 0;
     float lpf = 0.0f;
     float lpb[BAND_LP] = {0};
-    int rate, dur;
+    int rate, dur, rc;
     long long played = 0;
 
-    if (flac_open(path) < 0) {
-        set_err(AERR_FLAC, 0);
+    /* Ensure PSP CPU runs at full 333 MHz during FLAC software decoding */
+    scePowerSetClockFrequency(333, 333, 166);
+
+    rc = flac_open(path);
+    if (rc < 0) {
+        int ferr = flac_last_open_error();
+        set_err(AERR_FLAC, ferr ? ferr : rc);
         g_state = AUDIO_STOPPED;
         return;
     }
@@ -353,6 +361,7 @@ static void play_flac_file(const char *path, int total)
     for (;;) {
         int req, do_seek, seek_ms;
         short *buf = NULL;
+        short *dma_buf;
         int valid_frames, spc = 0;
 
         lock();
@@ -381,12 +390,20 @@ static void play_flac_file(const char *path, int total)
         }
 
         if (spc <= 0 || !buf) continue;
-        analyze_pcm(buf, valid_frames, &lpf, lpb);
+        rate = flac_sample_rate();
+        if (rate <= 0) rate = 44100;
+
+        dma_buf = out_buf[buf_idx];
+        memcpy(dma_buf, buf, (size_t)FLAC_OUT_SPC * 2 * sizeof(short));
+        sceKernelDcacheWritebackRange(dma_buf, FLAC_OUT_SPC * 2 * sizeof(short));
+        buf_idx ^= 1;
+
+        analyze_pcm(dma_buf, valid_frames, &lpf, lpb);
         {
-            int sr = src_ensure(spc, rate);
+            int sr = src_ensure(FLAC_OUT_SPC, rate);
             if (sr < 0) { set_err(AERR_SRC, sr); sceKernelDelayThread(2000); continue; }
         }
-        sceAudioSRCOutputBlocking(PSP_AUDIO_VOLUME_MAX, buf);
+        sceAudioSRCOutputBlocking(PSP_AUDIO_VOLUME_MAX, dma_buf);
 
         played += valid_frames;
         g_elapsed_ms = (int)(played * 1000 / rate);
@@ -402,14 +419,16 @@ static void play_m4a_file(const char *path, int total)
 {
     float lpf = 0.0f;
     float lpb[BAND_LP] = {0};
-    int rate, dur;
+    int rate, dur, rc;
     long long played = 0;
 
-    if (m4a_open(path) < 0) {
-        if (m4a_last_open_error() == M4A_ERR_ALAC)
-            set_err(AERR_ALAC, 0);
+    rc = m4a_open(path);
+    if (rc < 0) {
+        int merr = m4a_last_open_error();
+        if (merr == M4A_ERR_ALAC)
+            set_err(AERR_ALAC, merr);
         else
-            set_err(AERR_M4A, 0);
+            set_err(AERR_M4A, merr ? merr : rc);
         g_state = AUDIO_STOPPED;
         return;
     }
@@ -473,11 +492,58 @@ static void play_m4a_file(const char *path, int total)
     { int k; for (k = 0; k < AUDIO_BANDS; k++) g_band_q[k] = 0; }
 }
 
+enum { AFMT_MP3 = 0, AFMT_FLAC = 1, AFMT_M4A = 2 };
+
+static int detect_audio_format(const char *path)
+{
+    SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+    if (fd >= 0) {
+        unsigned char h[12];
+        int rd = sceIoRead(fd, h, 12);
+        if (rd >= 4 && h[0] == 'f' && h[1] == 'L' && h[2] == 'a' && h[3] == 'C') {
+            sceIoClose(fd);
+            return AFMT_FLAC;
+        }
+        if (rd >= 10 && h[0] == 'I' && h[1] == 'D' && h[2] == '3') {
+            long start = 10 + (((long)(h[6] & 0x7f) << 21) |
+                               ((long)(h[7] & 0x7f) << 14) |
+                               ((long)(h[8] & 0x7f) << 7)  |
+                               (long)(h[9] & 0x7f));
+            unsigned char sig[4];
+            if (h[5] & 0x10) start += 10;
+            if (start > 0 &&
+                sceIoLseek32(fd, start, PSP_SEEK_SET) == start &&
+                sceIoRead(fd, sig, 4) == 4 &&
+                sig[0] == 'f' && sig[1] == 'L' && sig[2] == 'a' && sig[3] == 'C') {
+                sceIoClose(fd);
+                return AFMT_FLAC;
+            }
+        }
+        if (rd >= 8 &&
+            (memcmp(h + 4, "ftyp", 4) == 0 ||
+             memcmp(h + 4, "moov", 4) == 0 ||
+             memcmp(h + 4, "wide", 4) == 0 ||
+             memcmp(h + 4, "free", 4) == 0 ||
+             memcmp(h + 4, "skip", 4) == 0)) {
+            sceIoClose(fd);
+            return AFMT_M4A;
+        }
+        sceIoClose(fd);
+    }
+
+    if (flac_is_file(path))
+        return AFMT_FLAC;
+    if (m4a_is_file(path))
+        return AFMT_M4A;
+    return AFMT_MP3;
+}
+
 static void play_file(const char *path, int total)
 {
-    if (flac_is_file(path))
+    int fmt = detect_audio_format(path);
+    if (fmt == AFMT_FLAC)
         play_flac_file(path, total);
-    else if (m4a_is_file(path))
+    else if (fmt == AFMT_M4A)
         play_m4a_file(path, total);
     else
         play_mp3_file(path, total);

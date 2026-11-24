@@ -1,6 +1,8 @@
+#include <pspiofilemgr.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 #include "mp3meta.h"
 #include "flac.h"
@@ -18,44 +20,87 @@ static const int sr_tab[4][3] = {
     {44100, 48000, 32000}
 };
 
+static int has_ext_ci(const char *path, const char *ext)
+{
+    size_t n, e, i;
+    if (!path || !ext) return 0;
+    n = strlen(path);
+    e = strlen(ext);
+    while (n > 0 && (path[n - 1] == ' ' || path[n - 1] == '\r' || path[n - 1] == '\n'))
+        n--;
+    if (n < e + 1 || path[n - e - 1] != '.') return 0;
+    for (i = 0; i < e; i++)
+        if (tolower((unsigned char)path[n - e + i]) != tolower((unsigned char)ext[i]))
+            return 0;
+    return 1;
+}
+
 int mp3_estimate_duration_sec(const char *path)
 {
-    FILE *f;
+    SceUID fd;
     long filesize, start = 0, region, got, i;
-    unsigned char hdr[10];
+    unsigned char hdr[12];
     unsigned char *buf;
-    int result = 0;
+    int rd, result = 0;
 
-    if (flac_is_file(path))
+    if (!path || !path[0]) return 0;
+
+    fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+    if (fd < 0) return 0;
+
+    filesize = (long)sceIoLseek32(fd, 0, PSP_SEEK_END);
+    sceIoLseek32(fd, 0, PSP_SEEK_SET);
+
+    rd = sceIoRead(fd, hdr, 12);
+    if (rd >= 4 && hdr[0] == 'f' && hdr[1] == 'L' && hdr[2] == 'a' && hdr[3] == 'C') {
+        sceIoClose(fd);
         return flac_probe_duration_sec(path);
-    if (m4a_is_file(path))
+    }
+    if (rd >= 8 &&
+        (memcmp(hdr + 4, "ftyp", 4) == 0 ||
+         memcmp(hdr + 4, "moov", 4) == 0 ||
+         memcmp(hdr + 4, "wide", 4) == 0 ||
+         memcmp(hdr + 4, "free", 4) == 0 ||
+         memcmp(hdr + 4, "skip", 4) == 0)) {
+        sceIoClose(fd);
         return m4a_probe_duration_sec(path);
+    }
 
-    f = fopen(path, "rb");
-    if (!f) return 0;
-
-    fseek(f, 0, SEEK_END);
-    filesize = ftell(f);
-    fseek(f, 0, SEEK_SET);
-
-    if (fread(hdr, 1, 10, f) == 10 &&
+    if (rd >= 10 &&
         hdr[0] == 'I' && hdr[1] == 'D' && hdr[2] == '3') {
-        /* ID3v2 tag size is a 28-bit sync-safe int (high bit of each byte is 0) */
+        unsigned char sig[4];
         start = 10 + (((long)(hdr[6] & 0x7f) << 21) |
                       ((hdr[7] & 0x7f) << 14) |
                       ((hdr[8] & 0x7f) << 7) |
                       (hdr[9] & 0x7f));
+        if (hdr[5] & 0x10) start += 10;
+        if (start > 0 && start + 4 <= filesize &&
+            sceIoLseek32(fd, start, PSP_SEEK_SET) == start &&
+            sceIoRead(fd, sig, 4) == 4 &&
+            sig[0] == 'f' && sig[1] == 'L' && sig[2] == 'a' && sig[3] == 'C') {
+            sceIoClose(fd);
+            return flac_probe_duration_sec(path);
+        }
     }
-    if (start >= filesize) { fclose(f); return 0; }
+
+    if (has_ext_ci(path, "flac") || has_ext_ci(path, "fla")) {
+        sceIoClose(fd);
+        return flac_probe_duration_sec(path);
+    }
+    if (has_ext_ci(path, "m4a") || has_ext_ci(path, "m4b") || has_ext_ci(path, "aac")) {
+        sceIoClose(fd);
+        return m4a_probe_duration_sec(path);
+    }
+    if (start >= filesize) { sceIoClose(fd); return 0; }
 
     region = filesize - start;
     if (region > 64 * 1024) region = 64 * 1024;
-    buf = (unsigned char *)malloc(region);
-    if (!buf) { fclose(f); return 0; }
+    buf = (unsigned char *)malloc((size_t)region);
+    if (!buf) { sceIoClose(fd); return 0; }
 
-    fseek(f, start, SEEK_SET);
-    got = (long)fread(buf, 1, region, f);
-    fclose(f);
+    sceIoLseek32(fd, start, PSP_SEEK_SET);
+    got = (long)sceIoRead(fd, buf, (SceSize)region);
+    sceIoClose(fd);
 
     for (i = 0; i + 4 <= got; i++) {
         int verbits, layer, bri, sri, chanmode, mpeg1, samplerate, bitrate, spf, sideinfo;

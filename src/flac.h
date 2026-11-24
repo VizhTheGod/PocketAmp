@@ -15,6 +15,7 @@ int  flac_is_file(const char *path);
 
 int  flac_open(const char *path);
 void flac_close(void);
+int  flac_last_open_error(void);
 
 int  flac_decode(short **out_buf, int *out_spc);
 int  flac_seek_ms(int target_ms);

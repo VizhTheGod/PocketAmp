@@ -140,8 +140,9 @@ static void put_center_clip(int cx, int y, unsigned int col, const char *s, int 
 {
     int cw    = sh_name_cw();
     int maxch = maxw / cw;
-    int len   = (int)strlen(s);
-    const char *draw = s;
+    char clean[256];
+    int len   = text_to_ascii(s, clean, (int)sizeof(clean));
+    const char *draw = clean;
     char tmp[64];
     int tw;
 
@@ -149,12 +150,12 @@ static void put_center_clip(int cx, int y, unsigned int col, const char *s, int 
     if (len > maxch) {
         if (maxch > (int)sizeof(tmp) - 1) maxch = (int)sizeof(tmp) - 1;
         if (maxch >= 3) {
-            memcpy(tmp, s, (size_t)(maxch - 2));
+            memcpy(tmp, clean, (size_t)(maxch - 2));
             tmp[maxch - 2] = '.';
             tmp[maxch - 1] = '.';
             tmp[maxch]     = '\0';
         } else {
-            memcpy(tmp, s, (size_t)maxch);
+            memcpy(tmp, clean, (size_t)maxch);
             tmp[maxch] = '\0';
         }
         draw = tmp;

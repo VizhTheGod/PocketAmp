@@ -1,3 +1,4 @@
+#include <pspiofilemgr.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,16 +46,16 @@ static Texture *load_embedded_art(const char *path, int size)
     Texture *t = NULL;
     ID3Tag tag;
     if (id3_read(path, &tag) && tag.has_art && tag.art_len > 0) {
-        FILE *f = fopen(path, "rb");
-        if (f) {
-            unsigned char *b = (unsigned char *)malloc(tag.art_len);
+        SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+        if (fd >= 0) {
+            unsigned char *b = (unsigned char *)malloc((size_t)tag.art_len);
             if (b) {
-                fseek(f, tag.art_offset, SEEK_SET);
-                if (fread(b, 1, tag.art_len, f) == (size_t)tag.art_len)
-                    t = image_load_cover_mem(b, tag.art_len, size);
+                if (sceIoLseek32(fd, tag.art_offset, PSP_SEEK_SET) >= 0 &&
+                    sceIoRead(fd, b, (SceSize)tag.art_len) == tag.art_len)
+                    t = image_load_cover_mem(b, (unsigned long)tag.art_len, size);
                 free(b);
             }
-            fclose(f);
+            sceIoClose(fd);
         }
     }
     return t;
@@ -67,7 +68,7 @@ static Texture *load_cover_for_record(Record *r, int size)
     if (r->cover_path[0])
         t = image_load_cover_file(r->cover_path, size);
 
-    if (!t && !r->is_playlist && r->track_count > 0)
+    if (!t && r->track_count > 0)
         t = load_embedded_art(r->tracks[0].path, size);
 
     if (!t) t = image_make_placeholder(size, str_hash(r->name));

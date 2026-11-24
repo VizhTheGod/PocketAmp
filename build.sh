@@ -70,6 +70,7 @@ pack-pbp "build/EBOOT.PBP" \
     "build/PARAM.SFO" "$ICON" NULL NULL "$PIC1" NULL \
     "build/${TARGET}_strip.elf" NULL
 
+cp "build/EBOOT.PBP" "EBOOT.PBP"
 cp "build/EBOOT.PBP" "dist/PSP/GAME/$TARGET/EBOOT.PBP"
 rm -f "build/${TARGET}_strip.elf"
 

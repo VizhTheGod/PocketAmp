@@ -2,7 +2,7 @@
 #define LIBRARY_H
 
 #define MAX_PATH_LEN 512
-#define NAME_LEN     128
+#define NAME_LEN     256
 
 typedef struct {
     char path[MAX_PATH_LEN];

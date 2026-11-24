@@ -5,6 +5,7 @@
 #include <ctype.h>
 
 #include "library.h"
+#include "fatread.h"
 #include "id3.h"
 #include "mp3meta.h"
 #include "metacache.h"
@@ -12,6 +13,11 @@
 #include "m4a.h"
 
 #define MAX_TRACKS_PER_RECORD 4000
+
+typedef struct {
+    char path[MAX_PATH_LEN];
+    char name[NAME_LEN];
+} SubDirEntry;
 
 static void scopy(char *dst, int sz, const char *src)
 {
@@ -23,7 +29,11 @@ static void scopy(char *dst, int sz, const char *src)
 
 static void path_join(char *out, int sz, const char *a, const char *b)
 {
-    snprintf(out, sz, "%s/%s", a, b);
+    int n = (int)strlen(a);
+    if (n > 0 && a[n - 1] == '/')
+        snprintf(out, sz, "%s%s", a, b);
+    else
+        snprintf(out, sz, "%s/%s", a, b);
 }
 
 static void base_name(char *out, int sz, const char *path)
@@ -59,7 +69,12 @@ static void filename_title(char *out, int sz, const char *name)
 
 static int has_ext(const char *name, const char *ext)
 {
-    size_t n = strlen(name), e = strlen(ext), i;
+    size_t n, e, i;
+    if (!name || !ext) return 0;
+    n = strlen(name);
+    e = strlen(ext);
+    while (n > 0 && (name[n - 1] == ' ' || name[n - 1] == '\r' || name[n - 1] == '\n'))
+        n--;
     if (n < e + 1 || name[n - e - 1] != '.') return 0;
     for (i = 0; i < e; i++)
         if (tolower((unsigned char)name[n - e + i]) != tolower((unsigned char)ext[i]))
@@ -69,8 +84,15 @@ static int has_ext(const char *name, const char *ext)
 
 static int is_audio_file(const char *name)
 {
-    return has_ext(name, "mp3") || has_ext(name, "flac") ||
-           has_ext(name, "m4a") || has_ext(name, "m4b");
+    return has_ext(name, "mp3")  ||
+           has_ext(name, "flac") || has_ext(name, "fla") ||
+           has_ext(name, "m4a")  || has_ext(name, "m4b") ||
+           has_ext(name, "aac");
+}
+
+static int is_playlist_file(const char *name)
+{
+    return has_ext(name, "m3u") || has_ext(name, "m3u8") || has_ext(name, "pls");
 }
 
 static int ci_starts(const char *s, const char *prefix)
@@ -104,22 +126,34 @@ static int node_cmp(const void *x, const void *y)
 
 static int is_hidden(const char *name)
 {
-    return name[0] == '.';
+    return !name || name[0] == '\0' || name[0] == '.';
 }
 
 static int track_cmp(const void *x, const void *y)
 {
-    return ci_cmp(((const Track *)x)->path, ((const Track *)y)->path);
+    const Track *a = (const Track *)x;
+    const Track *b = (const Track *)y;
+    int c = ci_cmp(a->title, b->title);
+    return c ? c : ci_cmp(a->path, b->path);
 }
 
-static int is_dirent_dir(const SceIoDirent *de)
+static int entry_is_audio(const FatDirEntry *ent)
 {
-    return FIO_S_ISDIR(de->d_stat.st_mode) || (de->d_stat.st_attr & 0x10);
+    if (ent->long_name[0]  && is_audio_file(ent->long_name))  return 1;
+    if (ent->short_name[0] && is_audio_file(ent->short_name)) return 1;
+    return 0;
+}
+
+static int entry_is_playlist(const FatDirEntry *ent)
+{
+    if (ent->long_name[0]  && is_playlist_file(ent->long_name))  return 1;
+    if (ent->short_name[0] && is_playlist_file(ent->short_name)) return 1;
+    return 0;
 }
 
 static Record *push_record(Record **arr, int *count)
 {
-    Record *n = (Record *)realloc(*arr, (*count + 1) * sizeof(Record));
+    Record *n = (Record *)realloc(*arr, (size_t)(*count + 1) * sizeof(Record));
     Record *r;
     if (!n) return NULL;
     *arr = n;
@@ -133,7 +167,7 @@ static Track *push_track(Record *r)
 {
     Track *n;
     if (r->track_count >= MAX_TRACKS_PER_RECORD) return NULL;
-    n = (Track *)realloc(r->tracks, (r->track_count + 1) * sizeof(Track));
+    n = (Track *)realloc(r->tracks, (size_t)(r->track_count + 1) * sizeof(Track));
     if (!n) return NULL;
     r->tracks = n;
     memset(&n[r->track_count], 0, sizeof(Track));
@@ -142,7 +176,7 @@ static Track *push_track(Record *r)
 
 static FolderNode *push_node(FolderNode **arr, int *count)
 {
-    FolderNode *n = (FolderNode *)realloc(*arr, (*count + 1) * sizeof(FolderNode));
+    FolderNode *n = (FolderNode *)realloc(*arr, (size_t)(*count + 1) * sizeof(FolderNode));
     FolderNode *r;
     if (!n) return NULL;
     *arr = n;
@@ -165,76 +199,151 @@ static int cover_rank(const char *name)
 
 static void find_cover_in_dir(const char *dir, char *out, int outsz)
 {
-    SceUID d;
-    SceIoDirent de;
+    FatDir d;
+    FatDirEntry ent;
     int best = -1;
+
     out[0] = '\0';
-    d = sceIoDopen(dir);
-    if (d < 0) return;
-    memset(&de, 0, sizeof(de));
-    while (sceIoDread(d, &de) > 0) {
-        if (de.d_name[0] && !is_dirent_dir(&de)) {
-            int r = cover_rank(de.d_name);
+    if (fatdir_open(&d, dir) < 0) return;
+    while (fatdir_read(&d, &ent)) {
+        if (!is_hidden(ent.long_name) && !is_hidden(ent.short_name) && !ent.is_dir) {
+            int r = cover_rank(ent.long_name);
             if (r > best) {
                 best = r;
-                path_join(out, outsz, dir, de.d_name);
+                scopy(out, outsz, ent.short_path);
             }
         }
-        memset(&de, 0, sizeof(de));
     }
-    sceIoDclose(d);
+    fatdir_close(&d);
 }
 
-static void scan_album(Record *r, const char *dir, const char *display_name)
+static int has_album_path(const Library *lib, const char *path)
 {
-    SceUID d;
-    SceIoDirent de;
+    int i;
+    for (i = 0; i < lib->album_count; i++) {
+        if (ci_cmp(lib->albums[i].path, path) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+#define CLASSIFY_PROBE_MAX 16
+static int record_is_mixed_album(const Record *r)
+{
+    char first[NAME_LEN];
+    int have_first = 0;
+    int i;
+    int n = r->track_count;
+    if (n > CLASSIFY_PROBE_MAX) n = CLASSIFY_PROBE_MAX;
+
+    for (i = 0; i < n; i++) {
+        char album[NAME_LEN];
+        if (id3_read_album(r->tracks[i].path, album, sizeof(album)) && album[0]) {
+            if (!have_first) { scopy(first, sizeof(first), album); have_first = 1; }
+            else if (ci_cmp(first, album) != 0) return 1;
+        }
+    }
+    return 0;
+}
+
+/* Places a folder Record into lib->albums so it is ALWAYS visible in the
+ * main ALBUMS tab (even if its tracks have mixed ALBUM tags). Sets is_playlist
+ * when mixed so Now Playing reloads per-track embedded cover art. */
+static void place_album_record(Library *lib, Record *tmp)
+{
+    Record *dst;
+    int mixed;
+
+    if (has_album_path(lib, tmp->path)) {
+        free(tmp->tracks);
+        tmp->tracks = NULL;
+        return;
+    }
+    mixed = record_is_mixed_album(tmp);
+    dst = push_record(&lib->albums, &lib->album_count);
+    if (!dst) {
+        free(tmp->tracks);
+        tmp->tracks = NULL;
+        return;
+    }
+    *dst = *tmp;
+    dst->is_playlist = mixed;
+}
+
+/* Clones a Record (with an independent copy of tracks) into lib->albums so
+ * nested album folders in TREES also show up in the main ALBUMS view. */
+static void clone_record_to_albums(Library *lib, const Record *src)
+{
+    Record copy;
+    if (!src || src->track_count <= 0) return;
+    if (has_album_path(lib, src->path)) return;
+
+    copy = *src;
+    copy.tracks = (Track *)malloc((size_t)src->track_count * sizeof(Track));
+    if (!copy.tracks) return;
+    memcpy(copy.tracks, src->tracks, (size_t)src->track_count * sizeof(Track));
+    place_album_record(lib, &copy);
+}
+
+static void place_playlist_record(Library *lib, Record *tmp)
+{
+    Record *dst = push_record(&lib->playlists, &lib->playlist_count);
+    if (!dst) {
+        free(tmp->tracks);
+        tmp->tracks = NULL;
+        return;
+    }
+    *dst = *tmp;
+    dst->is_playlist = 1;
+}
+
+static void scan_album(Record *r, const char *dir, const char *display_name, int *out_has_subdirs)
+{
+    FatDir d;
+    FatDirEntry ent;
     int best_cover = -1;
 
+    if (out_has_subdirs) *out_has_subdirs = 0;
     scopy(r->name, NAME_LEN, display_name);
     scopy(r->path, MAX_PATH_LEN, dir);
     r->is_playlist = 0;
     r->cover_path[0] = '\0';
 
-    d = sceIoDopen(dir);
-    if (d < 0) return;
-    memset(&de, 0, sizeof(de));
-    while (sceIoDread(d, &de) > 0) {
-        if (de.d_name[0] && !is_hidden(de.d_name) && !is_dirent_dir(&de)) {
-            if (is_audio_file(de.d_name)) {
-                Track *t = push_track(r);
-                if (t) {
-                    path_join(t->path, MAX_PATH_LEN, dir, de.d_name);
-                    filename_title(t->title, NAME_LEN, de.d_name);
-                }
-            } else {
-
-                int cr = cover_rank(de.d_name);
-                if (cr > best_cover) {
-                    best_cover = cr;
-                    path_join(r->cover_path, MAX_PATH_LEN, dir, de.d_name);
-                }
+    if (fatdir_open(&d, dir) < 0) return;
+    while (fatdir_read(&d, &ent)) {
+        if (is_hidden(ent.long_name) || is_hidden(ent.short_name))
+            continue;
+        if (ent.is_dir) {
+            if (out_has_subdirs) *out_has_subdirs = 1;
+        } else if (entry_is_audio(&ent)) {
+            Track *t = push_track(r);
+            if (t) {
+                scopy(t->path, MAX_PATH_LEN, ent.short_path);
+                filename_title(t->title, NAME_LEN, ent.long_name);
+            }
+        } else {
+            int cr = cover_rank(ent.long_name);
+            if (cr > best_cover) {
+                best_cover = cr;
+                scopy(r->cover_path, MAX_PATH_LEN, ent.short_path);
             }
         }
-        memset(&de, 0, sizeof(de));
     }
-    sceIoDclose(d);
+    fatdir_close(&d);
 
     if (r->track_count > 1)
-        qsort(r->tracks, r->track_count, sizeof(Track), track_cmp);
+        qsort(r->tracks, (size_t)r->track_count, sizeof(Track), track_cmp);
 }
 
-static int record_is_mixed_album(const Record *r);
-
-static int scan_folder_tree(FolderNode *node, const char *dir,
+static int scan_folder_tree(Library *lib, FolderNode *node, const char *dir,
                             const char *name, int depth)
 {
-    SceUID d;
-    SceIoDirent de;
+    FatDir d;
+    FatDirEntry ent;
     Record *rec = NULL;
     char cover[MAX_PATH_LEN];
     int  best_cover = -1;
-    char (*subdirs)[NAME_LEN] = NULL;
+    SubDirEntry *subdirs = NULL;
     int  nsub = 0;
     int  i;
 
@@ -244,62 +353,65 @@ static int scan_folder_tree(FolderNode *node, const char *dir,
     node->child_count = 0;
     node->record = NULL;
 
-    d = sceIoDopen(dir);
-    if (d < 0) return 0;
+    if (fatdir_open(&d, dir) < 0) return 0;
 
     cover[0] = '\0';
-    memset(&de, 0, sizeof(de));
-    while (sceIoDread(d, &de) > 0) {
-        if (de.d_name[0] && !is_hidden(de.d_name)) {
-            if (is_dirent_dir(&de)) {
-                char (*n2)[NAME_LEN] =
-                    (char (*)[NAME_LEN])realloc(subdirs, (nsub + 1) * NAME_LEN);
-                if (n2) { subdirs = n2; scopy(subdirs[nsub], NAME_LEN, de.d_name); nsub++; }
-            } else if (is_audio_file(de.d_name)) {
-                if (!rec) {
-                    rec = (Record *)calloc(1, sizeof(Record));
-                    if (rec) {
-                        scopy(rec->name, NAME_LEN, name);
-                        scopy(rec->path, MAX_PATH_LEN, dir);
-                    }
-                }
+    while (fatdir_read(&d, &ent)) {
+        if (is_hidden(ent.long_name) || is_hidden(ent.short_name))
+            continue;
+        if (ent.is_dir) {
+            SubDirEntry *n2 = (SubDirEntry *)realloc(subdirs, (size_t)(nsub + 1) * sizeof(SubDirEntry));
+            if (n2) {
+                subdirs = n2;
+                scopy(subdirs[nsub].path, MAX_PATH_LEN, ent.short_path);
+                scopy(subdirs[nsub].name, NAME_LEN, ent.long_name);
+                nsub++;
+            }
+        } else if (entry_is_audio(&ent)) {
+            if (!rec) {
+                rec = (Record *)calloc(1, sizeof(Record));
                 if (rec) {
-                    Track *t = push_track(rec);
-                    if (t) {
-                        path_join(t->path, MAX_PATH_LEN, dir, de.d_name);
-                        filename_title(t->title, NAME_LEN, de.d_name);
-                    }
-                }
-            } else {
-                int cr = cover_rank(de.d_name);
-                if (cr > best_cover) {
-                    best_cover = cr;
-                    path_join(cover, MAX_PATH_LEN, dir, de.d_name);
+                    scopy(rec->name, NAME_LEN, name);
+                    scopy(rec->path, MAX_PATH_LEN, dir);
                 }
             }
+            if (rec) {
+                Track *t = push_track(rec);
+                if (t) {
+                    scopy(t->path, MAX_PATH_LEN, ent.short_path);
+                    filename_title(t->title, NAME_LEN, ent.long_name);
+                }
+            }
+        } else {
+            int cr = cover_rank(ent.long_name);
+            if (cr > best_cover) {
+                best_cover = cr;
+                scopy(cover, MAX_PATH_LEN, ent.short_path);
+            }
         }
-        memset(&de, 0, sizeof(de));
     }
-    sceIoDclose(d);
+    fatdir_close(&d);
 
     if (rec && rec->track_count > 0) {
         scopy(rec->cover_path, MAX_PATH_LEN, cover);
         if (rec->track_count > 1)
-            qsort(rec->tracks, rec->track_count, sizeof(Track), track_cmp);
+            qsort(rec->tracks, (size_t)rec->track_count, sizeof(Track), track_cmp);
         rec->is_playlist = record_is_mixed_album(rec);
         node->record = rec;
-        free(subdirs);
-        return 1;
+        /* Also surface nested album folders in the main ALBUMS view */
+        if (lib && depth > 0)
+            clone_record_to_albums(lib, rec);
+    } else if (rec) {
+        free(rec->tracks);
+        free(rec);
+        rec = NULL;
     }
-    if (rec) { free(rec->tracks); free(rec); }
 
     if (depth + 1 < MAX_TREE_DEPTH) {
         for (i = 0; i < nsub; i++) {
-            char sub[MAX_PATH_LEN];
             FolderNode *child = push_node(&node->children, &node->child_count);
             if (!child) break;
-            path_join(sub, sizeof(sub), dir, subdirs[i]);
-            if (!scan_folder_tree(child, sub, subdirs[i], depth + 1)) {
+            if (!scan_folder_tree(lib, child, subdirs[i].path, subdirs[i].name, depth + 1)) {
                 free(child->children);
                 node->child_count--;
             }
@@ -308,9 +420,9 @@ static int scan_folder_tree(FolderNode *node, const char *dir,
     free(subdirs);
 
     if (node->child_count > 1)
-        qsort(node->children, node->child_count, sizeof(FolderNode), node_cmp);
+        qsort(node->children, (size_t)node->child_count, sizeof(FolderNode), node_cmp);
 
-    return node->child_count > 0;
+    return (node->record != NULL) || (node->child_count > 0);
 }
 
 static void normalize_slashes(char *s)
@@ -335,28 +447,25 @@ static int file_exists(const char *path)
 static int find_by_basename(const char *dir, const char *want,
                             char *out, int outsz, int *budget)
 {
-    SceUID d;
-    SceIoDirent de;
+    FatDir d;
+    FatDirEntry ent;
     int found = 0;
 
-    d = sceIoDopen(dir);
-    if (d < 0) return 0;
-    memset(&de, 0, sizeof(de));
-    while (!found && *budget > 0 && sceIoDread(d, &de) > 0) {
-        if (de.d_name[0] && !is_hidden(de.d_name)) {
-            char sub[MAX_PATH_LEN];
+    if (fatdir_open(&d, dir) < 0) return 0;
+    while (!found && *budget > 0 && fatdir_read(&d, &ent)) {
+        if (!is_hidden(ent.long_name) && !is_hidden(ent.short_name)) {
             (*budget)--;
-            path_join(sub, sizeof(sub), dir, de.d_name);
-            if (is_dirent_dir(&de)) {
-                if (find_by_basename(sub, want, out, outsz, budget)) found = 1;
-            } else if (ci_cmp(de.d_name, want) == 0) {
-                scopy(out, outsz, sub);
+            if (ent.is_dir) {
+                if (find_by_basename(ent.short_path, want, out, outsz, budget))
+                    found = 1;
+            } else if (ci_cmp(ent.long_name, want) == 0 ||
+                       ci_cmp(ent.short_name, want) == 0) {
+                scopy(out, outsz, ent.short_path);
                 found = 1;
             }
         }
-        memset(&de, 0, sizeof(de));
     }
-    sceIoDclose(d);
+    fatdir_close(&d);
     return found;
 }
 
@@ -399,10 +508,10 @@ static void add_playlist_track(Record *r, const char *base_dir,
     }
 
     if (title && title[0]) scopy(t->title, NAME_LEN, title);
-    else filename_title(t->title, NAME_LEN, t->path);
+    else filename_title(t->title, NAME_LEN, line);
 }
 
-static void scan_playlist(Record *r, const char *plpath)
+static void scan_playlist(Record *r, const char *plpath, const char *display_name)
 {
     char dir[MAX_PATH_LEN];
     char line[1024];
@@ -410,14 +519,14 @@ static void scan_playlist(Record *r, const char *plpath)
     FILE *f;
     int is_pls;
 
-    base_name(r->name, NAME_LEN, plpath);
+    base_name(r->name, NAME_LEN, display_name ? display_name : plpath);
     strip_ext(r->name);
     scopy(r->path, MAX_PATH_LEN, plpath);
     r->is_playlist = 1;
     pend_title[0] = '\0';
 
     dir_of(dir, sizeof(dir), plpath);
-    is_pls = has_ext(plpath, "pls");
+    is_pls = (display_name && has_ext(display_name, "pls")) || has_ext(plpath, "pls");
 
     f = fopen(plpath, "r");
     if (!f) return;
@@ -461,44 +570,17 @@ static void scan_playlist(Record *r, const char *plpath)
         const char *exts[3] = { "jpg", "jpeg", "png" };
         int k, blen;
         for (k = 0; k < 3; k++) {
-            FILE *cf;
+            SceIoStat st;
             scopy(cand, sizeof(cand), plpath);
             strip_ext(cand);
             blen = (int)strlen(cand);
             snprintf(cand + blen, sizeof(cand) - blen, ".%s", exts[k]);
-            cf = fopen(cand, "rb");
-            if (cf) { fclose(cf); scopy(r->cover_path, MAX_PATH_LEN, cand); break; }
+            if (sceIoGetstat(cand, &st) >= 0) {
+                scopy(r->cover_path, MAX_PATH_LEN, cand);
+                break;
+            }
         }
     }
-}
-
-#define CLASSIFY_PROBE_MAX 16
-static int record_is_mixed_album(const Record *r)
-{
-    char first[NAME_LEN];
-    int have_first = 0;
-    int i;
-    int n = r->track_count;
-    if (n > CLASSIFY_PROBE_MAX) n = CLASSIFY_PROBE_MAX;
-
-    for (i = 0; i < n; i++) {
-        char album[NAME_LEN];
-        if (id3_read_album(r->tracks[i].path, album, sizeof(album)) && album[0]) {
-            if (!have_first) { scopy(first, sizeof(first), album); have_first = 1; }
-            else if (ci_cmp(first, album) != 0) return 1;
-        }
-    }
-    return 0;
-}
-
-static void place_record(Library *lib, Record *tmp)
-{
-    int mixed = record_is_mixed_album(tmp);
-    Record *dst = mixed ? push_record(&lib->playlists, &lib->playlist_count)
-                        : push_record(&lib->albums, &lib->album_count);
-    if (!dst) { free(tmp->tracks); return; }
-    *dst = *tmp;
-    dst->is_playlist = mixed;
 }
 
 void library_init(Library *lib)
@@ -508,50 +590,50 @@ void library_init(Library *lib)
 
 static void scan_root(Library *lib, const char *root, Record *loose, int *have_loose)
 {
-    SceUID d;
-    SceIoDirent de;
+    FatDir d;
+    FatDirEntry ent;
 
-    d = sceIoDopen(root);
-    if (d < 0) return;
+    if (fatdir_open(&d, root) < 0) return;
 
-    memset(&de, 0, sizeof(de));
-    while (sceIoDread(d, &de) > 0) {
-        const char *nm = de.d_name;
-
-        if (!nm[0] || is_hidden(nm)) {
-            memset(&de, 0, sizeof(de));
+    while (fatdir_read(&d, &ent)) {
+        if (is_hidden(ent.long_name) || is_hidden(ent.short_name))
             continue;
-        }
-        if (is_dirent_dir(&de)) {
-            char sub[MAX_PATH_LEN];
-            Record tmp;
-            memset(&tmp, 0, sizeof(tmp));
-            path_join(sub, sizeof(sub), root, nm);
-            scan_album(&tmp, sub, nm);
-            if (tmp.track_count > 0) {
-                place_record(lib, &tmp);
-            } else {
 
-                FolderNode *root_node;
+        if (ent.is_dir) {
+            Record tmp;
+            int has_subdirs = 0;
+
+            memset(&tmp, 0, sizeof(tmp));
+            scan_album(&tmp, ent.short_path, ent.long_name, &has_subdirs);
+            if (tmp.track_count > 0) {
+                place_album_record(lib, &tmp);
+            } else {
                 free(tmp.tracks);
-                root_node = push_node(&lib->trees, &lib->tree_count);
+            }
+
+            if (has_subdirs || tmp.track_count == 0) {
+                FolderNode *root_node = push_node(&lib->trees, &lib->tree_count);
                 if (root_node) {
-                    if (!scan_folder_tree(root_node, sub, nm, 0)) {
+                    if (!scan_folder_tree(lib, root_node, ent.short_path, ent.long_name, 0) ||
+                        (root_node->child_count == 0 && tmp.track_count > 0)) {
+                        if (root_node->record) {
+                            free(root_node->record->tracks);
+                            free(root_node->record);
+                            root_node->record = NULL;
+                        }
                         free(root_node->children);
+                        root_node->children = NULL;
                         lib->tree_count--;
                     }
                 }
             }
-        } else if (has_ext(nm, "m3u") || has_ext(nm, "m3u8") || has_ext(nm, "pls")) {
-            char sub[MAX_PATH_LEN];
+        } else if (entry_is_playlist(&ent)) {
             Record tmp;
             memset(&tmp, 0, sizeof(tmp));
-            path_join(sub, sizeof(sub), root, nm);
-            scan_playlist(&tmp, sub);
-            if (tmp.track_count > 0) place_record(lib, &tmp);
+            scan_playlist(&tmp, ent.short_path, ent.long_name);
+            if (tmp.track_count > 0) place_playlist_record(lib, &tmp);
             else free(tmp.tracks);
-        } else if (is_audio_file(nm)) {
-
+        } else if (entry_is_audio(&ent)) {
             Track *t;
             if (!*have_loose) {
                 scopy(loose->name, NAME_LEN, "UNSORTED");
@@ -560,13 +642,12 @@ static void scan_root(Library *lib, const char *root, Record *loose, int *have_l
                 *have_loose = 1;
             }
             if ((t = push_track(loose)) != NULL) {
-                path_join(t->path, MAX_PATH_LEN, root, nm);
-                filename_title(t->title, NAME_LEN, nm);
+                scopy(t->path, MAX_PATH_LEN, ent.short_path);
+                filename_title(t->title, NAME_LEN, ent.long_name);
             }
         }
-        memset(&de, 0, sizeof(de));
     }
-    sceIoDclose(d);
+    fatdir_close(&d);
 }
 
 int library_scan(Library *lib, const char *const *roots, int nroots)
@@ -579,26 +660,74 @@ int library_scan(Library *lib, const char *const *roots, int nroots)
     library_init(lib);
     memset(&loose, 0, sizeof(loose));
 
+    fat_scan_begin();
     for (i = 0; i < nroots; i++)
         if (roots[i]) scan_root(lib, roots[i], &loose, &have_loose);
+    fat_scan_end();
 
     if (have_loose && loose.track_count > 0) {
         if (loose.track_count > 1)
-            qsort(loose.tracks, loose.track_count, sizeof(Track), track_cmp);
-        place_record(lib, &loose);
+            qsort(loose.tracks, (size_t)loose.track_count, sizeof(Track), track_cmp);
+        place_album_record(lib, &loose);
     } else {
         free(loose.tracks);
     }
 
     if (lib->album_count > 1)
-        qsort(lib->albums, lib->album_count, sizeof(Record), rec_cmp);
+        qsort(lib->albums, (size_t)lib->album_count, sizeof(Record), rec_cmp);
     if (lib->playlist_count > 1)
-        qsort(lib->playlists, lib->playlist_count, sizeof(Record), rec_cmp);
+        qsort(lib->playlists, (size_t)lib->playlist_count, sizeof(Record), rec_cmp);
     if (lib->tree_count > 1)
-        qsort(lib->trees, lib->tree_count, sizeof(FolderNode), node_cmp);
+        qsort(lib->trees, (size_t)lib->tree_count, sizeof(FolderNode), node_cmp);
 
     lib->scanned = 1;
     return lib->album_count + lib->playlist_count + lib->tree_count;
+}
+
+enum { LIB_FMT_MP3 = 0, LIB_FMT_FLAC = 1, LIB_FMT_M4A = 2 };
+
+static int detect_track_format(const char *path)
+{
+    SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+    if (fd >= 0) {
+        unsigned char h[12];
+        int rd = sceIoRead(fd, h, 12);
+        if (rd >= 4 && h[0] == 'f' && h[1] == 'L' && h[2] == 'a' && h[3] == 'C') {
+            sceIoClose(fd);
+            return LIB_FMT_FLAC;
+        }
+        if (rd >= 10 && h[0] == 'I' && h[1] == 'D' && h[2] == '3') {
+            long start = 10 + (((long)(h[6] & 0x7f) << 21) |
+                               ((long)(h[7] & 0x7f) << 14) |
+                               ((long)(h[8] & 0x7f) << 7)  |
+                               (long)(h[9] & 0x7f));
+            unsigned char sig[4];
+            if (h[5] & 0x10) start += 10;
+            if (start > 0 &&
+                sceIoLseek32(fd, start, PSP_SEEK_SET) == start &&
+                sceIoRead(fd, sig, 4) == 4 &&
+                sig[0] == 'f' && sig[1] == 'L' && sig[2] == 'a' && sig[3] == 'C') {
+                sceIoClose(fd);
+                return LIB_FMT_FLAC;
+            }
+        }
+        if (rd >= 8 &&
+            (memcmp(h + 4, "ftyp", 4) == 0 ||
+             memcmp(h + 4, "moov", 4) == 0 ||
+             memcmp(h + 4, "wide", 4) == 0 ||
+             memcmp(h + 4, "free", 4) == 0 ||
+             memcmp(h + 4, "skip", 4) == 0)) {
+            sceIoClose(fd);
+            return LIB_FMT_M4A;
+        }
+        sceIoClose(fd);
+    }
+
+    if (has_ext(path, "flac") || has_ext(path, "fla"))
+        return LIB_FMT_FLAC;
+    if (has_ext(path, "m4a") || has_ext(path, "m4b") || has_ext(path, "aac"))
+        return LIB_FMT_M4A;
+    return LIB_FMT_MP3;
 }
 
 void record_load_metadata(Record *r)
@@ -613,12 +742,11 @@ void record_load_metadata(Record *r)
         Track *t = &r->tracks[i];
         TrackMeta m;
 
-        /* Cache hit skips the ID3 read AND the 64 KB duration scan below. On a
-           miss we do the reads once and store the result for next time. */
         if (!metacache_get(t->path, &m)) {
             ID3Tag tag;
+            int fmt = detect_track_format(t->path);
             memset(&m, 0, sizeof(m));
-            if (flac_is_file(t->path)) {
+            if (fmt == LIB_FMT_FLAC) {
                 int dur = 0;
                 if (flac_read_metadata(t->path, &tag, &dur)) {
                     scopy(m.title,  NAME_LEN, tag.title);
@@ -628,7 +756,7 @@ void record_load_metadata(Record *r)
                     m.year     = tag.year;
                 }
                 m.duration_sec = dur;
-            } else if (m4a_is_file(t->path)) {
+            } else if (fmt == LIB_FMT_M4A) {
                 int dur = 0;
                 if (m4a_read_metadata(t->path, &tag, &dur)) {
                     scopy(m.title,  NAME_LEN, tag.title);
@@ -669,8 +797,6 @@ void record_load_metadata(Record *r)
     if (!artist_set && r->is_playlist) scopy(r->artist, NAME_LEN, "PLAYLIST");
     r->meta_loaded = 1;
 
-    /* Persist now (no-op unless new entries were added) so the speed-up
-       survives even if the app is killed rather than exited cleanly. */
     metacache_save();
 }
 

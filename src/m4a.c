@@ -84,13 +84,41 @@ static u32           s_aac_buf_len = 0;
 int m4a_is_file(const char *path)
 {
     size_t n;
-    if (!path) return 0;
+    SceUID fd;
+    if (!path || !path[0]) return 0;
+
+    /* Probe first 12 bytes (MP4/M4A top-level box magic at offset 4..7) */
+    fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+    if (fd >= 0) {
+        unsigned char h[12];
+        int rd = sceIoRead(fd, h, 12);
+        sceIoClose(fd);
+        if (rd >= 8 &&
+            (memcmp(h + 4, "ftyp", 4) == 0 ||
+             memcmp(h + 4, "moov", 4) == 0 ||
+             memcmp(h + 4, "wide", 4) == 0 ||
+             memcmp(h + 4, "free", 4) == 0 ||
+             memcmp(h + 4, "skip", 4) == 0)) {
+            return 1;
+        }
+        if (rd >= 4 && h[0] == 'f' && h[1] == 'L' && h[2] == 'a' && h[3] == 'C')
+            return 0;
+    }
+
     n = strlen(path);
+    while (n > 0 && (path[n - 1] == ' ' || path[n - 1] == '\r' || path[n - 1] == '\n'))
+        n--;
     if (n < 5 || path[n - 4] != '.') return 0;
-    return tolower((unsigned char)path[n - 3]) == 'm' &&
-           tolower((unsigned char)path[n - 2]) == '4' &&
-           (tolower((unsigned char)path[n - 1]) == 'a' ||
-            tolower((unsigned char)path[n - 1]) == 'b');
+    if (tolower((unsigned char)path[n - 3]) == 'm' &&
+        tolower((unsigned char)path[n - 2]) == '4' &&
+        (tolower((unsigned char)path[n - 1]) == 'a' ||
+         tolower((unsigned char)path[n - 1]) == 'b'))
+        return 1;
+    if (tolower((unsigned char)path[n - 3]) == 'a' &&
+        tolower((unsigned char)path[n - 2]) == 'a' &&
+        tolower((unsigned char)path[n - 1]) == 'c')
+        return 1;
+    return 0;
 }
 
 int m4a_last_open_error(void)
@@ -586,13 +614,13 @@ int m4a_open(const char *path)
 
     if (!path || !path[0]) {
         s_last_err = M4A_ERR_IO;
-        return -1;
+        return M4A_ERR_IO;
     }
 
     s_fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
     if (s_fd < 0) {
-        s_last_err = M4A_ERR_IO;
-        return -1;
+        s_last_err = (int)s_fd;
+        return (int)s_fd;
     }
     strncpy(s_open_path, path, sizeof(s_open_path) - 1);
     s_open_path[sizeof(s_open_path) - 1] = '\0';
@@ -605,22 +633,29 @@ int m4a_open(const char *path)
     rd_free(&rd);
     if (rc < 0) {
         m4a_close();
-        return -1;
+        return s_last_err ? s_last_err : M4A_ERR_PARSE;
     }
 
     memset(s_codec, 0, sizeof(s_codec));
-    if (sceAudiocodecCheckNeedMem(s_codec, PSP_CODEC_AAC) < 0 ||
-        sceAudiocodecGetEDRAM(s_codec, PSP_CODEC_AAC) < 0) {
-        s_last_err = M4A_ERR_CODEC;
+    rc = sceAudiocodecCheckNeedMem(s_codec, PSP_CODEC_AAC);
+    if (rc < 0) {
+        s_last_err = rc;
         m4a_close();
-        return -1;
+        return rc;
+    }
+    rc = sceAudiocodecGetEDRAM(s_codec, PSP_CODEC_AAC);
+    if (rc < 0) {
+        s_last_err = rc;
+        m4a_close();
+        return rc;
     }
     s_codec_edram = 1;
     s_codec[10]   = s_m4a.rate;
-    if (sceAudiocodecInit(s_codec, PSP_CODEC_AAC) < 0) {
-        s_last_err = M4A_ERR_CODEC;
+    rc = sceAudiocodecInit(s_codec, PSP_CODEC_AAC);
+    if (rc < 0) {
+        s_last_err = rc;
         m4a_close();
-        return -1;
+        return rc;
     }
 
     s_adts        = 0;
@@ -779,7 +814,7 @@ static int item_data(Rd *fd, const Box *item, u32 *pos, u32 *len)
 
 static void copy_clean_text(Rd *fd, u32 pos, u32 len, char *out, int outsz)
 {
-    char raw[256];
+    char raw[512];
     int n, i = 0, o = 0;
 
     if (!out || outsz <= 0) return;
@@ -796,12 +831,8 @@ static void copy_clean_text(Rd *fd, u32 pos, u32 len, char *out, int outsz)
     for (; i < n && o < outsz - 1; i++) {
         unsigned char c = (unsigned char)raw[i];
         if (c == 0) break;
-        if (c >= 32 && c < 128) {
+        if (c >= 0x20 && c != 0x7F)
             out[o++] = (char)c;
-        } else if (c >= 128) {
-            if (o == 0 || out[o - 1] != '?')
-                out[o++] = '?';
-        }
     }
     while (o > 0 && (out[o - 1] == ' ' || out[o - 1] == '\t' || out[o - 1] == '\r' || out[o - 1] == '\n'))
         o--;

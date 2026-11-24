@@ -7,7 +7,7 @@
 #define FV_MAGIC   0x56465432u  
 #define FV_VERSION 1u
 #define FV_PATH    512
-#define FV_STR     128
+#define FV_STR     256
 #define FV_MAX     4000
 
 typedef struct {
