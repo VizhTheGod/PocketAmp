@@ -688,7 +688,19 @@ int flac_seek_ms(int target_ms)
 
 int flac_sample_rate(void)  { return g_out_rate > 0 ? g_out_rate : 44100; }
 int flac_source_rate(void)  { return g_src_rate > 0 ? g_src_rate : 44100; }
+int flac_bit_depth(void)    { return g_bps > 0 ? g_bps : 16; }
+int flac_channels(void)     { return g_channels > 0 ? g_channels : 2; }
 int flac_eof(void)          { return g_eof && (g_ring_count <= 0); }
+
+int flac_bitrate_kbps(void)
+{
+    int dur = flac_duration_sec();
+    if (dur > 0 && g_file_size > 0) {
+        int kbps = (int)((long long)g_file_size * 8 / ((long long)dur * 1000));
+        if (kbps > 0) return kbps;
+    }
+    return 850;
+}
 
 int flac_duration_sec(void)
 {

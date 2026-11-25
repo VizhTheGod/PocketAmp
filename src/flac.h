@@ -22,6 +22,9 @@ int  flac_seek_ms(int target_ms);
 
 int  flac_sample_rate(void);
 int  flac_source_rate(void);
+int  flac_bit_depth(void);
+int  flac_channels(void);
+int  flac_bitrate_kbps(void);
 int  flac_duration_sec(void);
 int  flac_eof(void);
 

@@ -16,7 +16,7 @@ LDFLAGS =
 # build.mak appends the base SDK libs last so psp-fixup-imports sees all stubs contiguous.
 PSPDEV_LIBDIR = $(shell psp-config --psp-prefix 2>/dev/null)/lib
 FLAC_LIBS = -lFLAC $(if $(wildcard $(PSPDEV_LIBDIR)/libogg.a),-logg,)
-LIBS = $(FLAC_LIBS) -ljpeg -lpng16 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsputility -lpsppower
+LIBS = $(FLAC_LIBS) -ljpeg -lpng16 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsppower
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = 2TUFF.wav

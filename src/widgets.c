@@ -3,6 +3,7 @@
 #include "widgets.h"
 #include "gfx.h"
 #include "theme.h"
+#include "theme_json.h"
 #include "glyphs.h"
 #include "controls.h"
 
@@ -23,9 +24,16 @@ void ui_dotrule(int x, int y, int w)
 
 void ui_statusbar(const char *left, const char *right)
 {
+    unsigned int hbg = 0, htxt = TH.ink;
+    if (theme_json_header_colors(&hbg, &htxt)) {
+        if ((hbg >> 24) > 0)
+            gfx_quad(0, 0, SCR_W, HEADER_H, hbg);
+    } else {
+        htxt = TH.ink;
+    }
 
     gfx_quad(0, 0, 4, HEADER_H - 1, TH.accent);
-    if (left)  text_put(F_SM, PAD, STATUS_Y, TH.ink, left);
+    if (left)  text_put(F_SM, PAD, STATUS_Y, htxt, left);
     if (right) text_put_right(F_SM, SCR_W - PAD, STATUS_Y, TH.ink_mute, right);
     ui_rule(0, HEADER_RULE_Y, SCR_W);
 }

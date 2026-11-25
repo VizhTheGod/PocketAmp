@@ -1,0 +1,109 @@
+{
+  "meta": {
+    "name": "WIN95 CD PLAYER",
+    "author": "2TUFF Team",
+    "version": "2.0"
+  },
+  "screens": {
+    "now_playing": {
+      "bg_color": "#C0C0C0",
+      "bg_image": "bg.png",
+      "elements": [
+        {
+          "type": "album_art",
+          "x": 14,
+          "y": 44,
+          "w": 164,
+          "h": 164,
+          "dither": false,
+          "radius": 0,
+          "shadow": false,
+          "gloss": false,
+          "fallback": "assets/default_cover.png"
+        },
+        {
+          "type": "text",
+          "content": "{artist}",
+          "face": "win95",
+          "font": "lg",
+          "x": 238,
+          "y": 51,
+          "max_w": 168,
+          "color": "#000000",
+          "scale": 1.0,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "text",
+          "content": "{title}",
+          "face": "win95",
+          "font": "lg",
+          "x": 238,
+          "y": 99,
+          "max_w": 168,
+          "color": "#000000",
+          "scale": 1.0,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "progress_bar",
+          "x": 193,
+          "y": 164,
+          "w": 262,
+          "h": 4,
+          "track_only": true,
+          "bg_color": "none",
+          "fill_color": "none",
+          "thumb_image": "assets/thumb.png",
+          "thumb_w": 14,
+          "thumb_h": 28
+        },
+        {
+          "type": "state_icon",
+          "bind": "playback",
+          "x": 298,
+          "y": 196,
+          "w": 164,
+          "h": 28,
+          "states": {
+            "playing": "assets/btn_play_active.png",
+            "paused": "assets/btn_pause_active.png",
+            "stopped": "assets/btn_stop_active.png"
+          }
+        }
+      ]
+    },
+    "library": {
+      "bg_color": "#C0C0C0",
+      "bg_image": "bg_library.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#000000",
+        "text_dim": "#404040",
+        "accent": "#000080",
+        "highlight_bg": "#000080",
+        "highlight_text": "#FFFFFF",
+        "border": "#808080",
+        "header_bg": "#000080",
+        "header_text": "#FFFFFF"
+      }
+    },
+    "record": {
+      "bg_color": "#C0C0C0",
+      "bg_image": "bg_record.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#000000",
+        "text_dim": "#404040",
+        "accent": "#000080",
+        "highlight_bg": "#000080",
+        "highlight_text": "#FFFFFF",
+        "border": "#808080",
+        "header_bg": "#000080",
+        "header_text": "#FFFFFF"
+      }
+    }
+  }
+}

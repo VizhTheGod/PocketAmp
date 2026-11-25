@@ -10,6 +10,8 @@
 
 #include "gfx.h"
 #include "theme.h"
+#include "app.h"
+#include "theme_json.h"
 
 #define BUF_W      512
 #define LIST_WORDS (256 * 1024)
@@ -151,7 +153,15 @@ void gfx_rect_outline(float x, float y, float w, float h, float t,
 
 void gfx_clip(int x, int y, int w, int h)
 {
-    sceGuScissor(x, y, w, h);
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = (x + w > SCR_W) ? SCR_W : (x + w);
+    int y1 = (y + h > SCR_H) ? SCR_H : (y + h);
+    if (x1 <= x0 || y1 <= y0) {
+        sceGuScissor(0, 0, 0, 0);
+        return;
+    }
+    sceGuScissor(x0, y0, x1 - x0, y1 - y0);
 }
 
 void gfx_clip_reset(void)
@@ -163,6 +173,9 @@ void gfx_draw_background(float time)
 {
     int i;
     (void)time;
+
+    if (theme_json_draw_background((int)g_app.screen))
+        return;
 
     gfx_quad(0, 0, SCR_W, SCR_H, TH.bg);
 
@@ -250,7 +263,7 @@ void gfx_blit_rot(Texture *t, float cx, float cy, float dw, float dh,
     uw = (float)t->w;
     vh = (float)t->h;
 
-    tex_bind(t, 1);
+    tex_bind(t, 0);
     v = (TVtx *)sceGuGetMemory(4 * sizeof(TVtx));
 
     v[0].u = 0;  v[0].v = 0;  v[0].color = tint; v[0].x = cx + (-hw) * c - (-hh) * s; v[0].y = cy + (-hw) * s + (-hh) * c; v[0].z = 0;

@@ -768,6 +768,20 @@ int m4a_sample_rate(void)
     return (s_is_open && s_m4a.rate > 0) ? (int)s_m4a.rate : 44100;
 }
 
+int m4a_channels(void)
+{
+    return (s_is_open && s_m4a.channels > 0) ? s_m4a.channels : 2;
+}
+
+int m4a_bitrate_kbps(void)
+{
+    if (s_is_open && s_m4a.duration > 0.5f && s_file_size > 0) {
+        int kbps = (int)((float)s_file_size * 8.0f / (s_m4a.duration * 1000.0f) + 0.5f);
+        if (kbps > 0) return kbps;
+    }
+    return 256;
+}
+
 int m4a_duration_sec(void)
 {
     if (!s_is_open) return 0;

@@ -12,6 +12,9 @@
 #include "audio.h"
 #include "viz.h"
 #include "favorites.h"
+#include "image.h"
+#include "theme_json.h"
+#include "config.h"
 
 #define ANIM_DUR  0.45f
 #define VIEW_ANIM_DUR 0.30f
@@ -74,7 +77,7 @@ static int lyr_wrap(const char *s, int maxw, char rows[LYR_ROW_MAX][128])
         if (!*s) break;
 
         if (nr == LYR_ROW_MAX - 1) {
-            strncpy(rows[nr], s, 127); rows[nr][127] = '\0';
+            snprintf(rows[nr], sizeof(rows[nr]), "%s", s);
             nr++;
             break;
         }
@@ -91,12 +94,12 @@ static int lyr_wrap(const char *s, int maxw, char rows[LYR_ROW_MAX][128])
                 if (len) snprintf(cand, sizeof(cand), "%s %.*s", line, wl, s);
                 else     snprintf(cand, sizeof(cand), "%.*s", wl, s);
                 if (len > 0 && text_w(F_SM, cand) > maxw) break;
-                strncpy(line, cand, 127); line[127] = '\0';
+                snprintf(line, sizeof(line), "%s", cand);
                 len = (int)strlen(line);
                 s = we;
                 while (*s == ' ') s++;
             }
-            strncpy(rows[nr], line, 127); rows[nr][127] = '\0';
+            snprintf(rows[nr], sizeof(rows[nr]), "%s", line);
             nr++;
         }
     }
@@ -187,6 +190,12 @@ void scr_nowplaying(void)
                 (st == AUDIO_PLAYING || st == AUDIO_PAUSED);
 
     if (PRESSED(PSP_CTRL_CIRCLE)) { scrub_end(); g_app.screen = g_app.np_from; return; }
+
+    if (HELD(PSP_CTRL_LTRIGGER) && HELD(PSP_CTRL_RTRIGGER) && PRESSED(PSP_CTRL_SELECT)) {
+        theme_json_reload();
+        config_save();
+        return;
+    }
 
     if (PRESSED(PSP_CTRL_SELECT)) {
         app_toggle_favorite(&r->tracks[g_app.np_index]);
@@ -286,6 +295,11 @@ void scr_nowplaying(void)
         }
     }
 
+    if (theme_json_has_nowplaying()) {
+        theme_json_render_nowplaying(dt);
+        return;
+    }
+
     if (g_app.scrub_dir > 0)      { status = "SKIM >>"; status_col = TH.accent; }
     else if (g_app.scrub_dir < 0) { status = "<< SKIM"; status_col = TH.accent; }
     else if (st == AUDIO_PAUSED)  { status = "PAUSED";  status_col = TH.accent; }
@@ -341,9 +355,14 @@ void scr_nowplaying(void)
             cy = 58.0f + (ART_CY - 58.0f) * a;
             sz = 64.0f + (ART_SZ - 64.0f) * a;
 
-            if (g_app.play_tex)
-                gfx_blit_nn(g_app.play_tex, cx - sz * 0.5f, cy - sz * 0.5f, sz, sz,
-                            fade(RGB(255, 255, 255), coverA));
+            if (g_app.play_tex) {
+                if (image_dither())
+                    gfx_blit_nn(g_app.play_tex, cx - sz * 0.5f, cy - sz * 0.5f, sz, sz,
+                                fade(RGB(255, 255, 255), coverA));
+                else
+                    gfx_blit(g_app.play_tex, cx - sz * 0.5f, cy - sz * 0.5f, sz, sz,
+                             fade(RGB(255, 255, 255), coverA));
+            }
 
 #if LYRICS_ENABLED
             if (la > 0.001f) draw_lyrics_panel(la * coverA);

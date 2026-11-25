@@ -5,6 +5,7 @@
 #include <pspiofilemgr.h>
 #include <psputility.h>
 #include <psppower.h>
+#include <psprtc.h>
 
 #include <malloc.h>
 #include <string.h>
@@ -34,6 +35,11 @@ static volatile int g_state = AUDIO_STOPPED;
 static volatile int g_elapsed_ms = 0;
 static volatile int g_total_sec = 0;
 static volatile int g_finished = 0;
+static volatile int g_codec_fmt = 0;
+static volatile int g_sample_rate = 44100;
+static volatile int g_bit_depth = 16;
+static volatile int g_bitrate_kbps = 320;
+static volatile int g_channels = 2;
 
 static volatile int g_level_q = 0;
 static volatile int g_bass_q  = 0;
@@ -251,6 +257,21 @@ static void play_mp3_file(const char *path, int total)
 
     sceMp3SetLoopNum(handle, 0);
 
+    g_codec_fmt   = 0; /* AFMT_MP3 */
+    g_sample_rate = rate;
+    g_bit_depth   = 16;
+    {
+        int br = sceMp3GetBitRate(handle);
+        if (br > 0) g_bitrate_kbps = br;
+        else if (total > 0 && stream_end > stream_start)
+            g_bitrate_kbps = (int)((long long)(stream_end - stream_start) * 8 / ((long long)total * 1000));
+        else
+            g_bitrate_kbps = 320;
+    }
+    {
+        int ch = sceMp3GetMp3ChannelNum(handle);
+        g_channels = (ch == 1) ? 1 : 2;
+    }
     g_total_sec   = (total > 0) ? total : 0;
     g_elapsed_ms  = 0;
     g_finished    = 0;
@@ -351,6 +372,11 @@ static void play_flac_file(const char *path, int total)
     if (rate <= 0) rate = 44100;
     dur = flac_duration_sec();
 
+    g_codec_fmt    = 1; /* AFMT_FLAC */
+    g_sample_rate  = flac_source_rate();
+    g_bit_depth    = flac_bit_depth();
+    g_bitrate_kbps = flac_bitrate_kbps();
+    g_channels     = flac_channels();
     g_total_sec  = (total > 0) ? total : ((dur > 0) ? dur : 0);
     g_elapsed_ms = 0;
     g_finished   = 0;
@@ -392,6 +418,8 @@ static void play_flac_file(const char *path, int total)
         if (spc <= 0 || !buf) continue;
         rate = flac_sample_rate();
         if (rate <= 0) rate = 44100;
+        g_sample_rate = flac_source_rate();
+        g_bit_depth   = flac_bit_depth();
 
         dma_buf = out_buf[buf_idx];
         memcpy(dma_buf, buf, (size_t)FLAC_OUT_SPC * 2 * sizeof(short));
@@ -437,6 +465,11 @@ static void play_m4a_file(const char *path, int total)
     if (rate <= 0) rate = 44100;
     dur = m4a_duration_sec();
 
+    g_codec_fmt    = 2; /* AFMT_M4A */
+    g_sample_rate  = rate;
+    g_bit_depth    = 16;
+    g_bitrate_kbps = m4a_bitrate_kbps();
+    g_channels     = m4a_channels();
     g_total_sec  = (total > 0) ? total : ((dur > 0) ? dur : 0);
     g_elapsed_ms = 0;
     g_finished   = 0;
@@ -541,6 +574,7 @@ static int detect_audio_format(const char *path)
 static void play_file(const char *path, int total)
 {
     int fmt = detect_audio_format(path);
+    g_codec_fmt = fmt;
     if (fmt == AFMT_FLAC)
         play_flac_file(path, total);
     else if (fmt == AFMT_M4A)
@@ -730,4 +764,93 @@ int audio_last_error(char *out, int n)
     if (code) snprintf(out, n, "%s (%08X)", label, (unsigned int)code);
     else      snprintf(out, n, "%s", label);
     return 1;
+}
+
+const char *audio_codec(void)
+{
+    int fmt = g_codec_fmt;
+    if (fmt == AFMT_FLAC) return "FLAC";
+    if (fmt == AFMT_M4A)  return "M4A";
+    return "MP3";
+}
+
+int audio_sample_rate(void)
+{
+    int r = g_sample_rate;
+    return (r > 0) ? r : 44100;
+}
+
+int audio_bit_depth(void)
+{
+    int b = g_bit_depth;
+    return (b > 0) ? b : 16;
+}
+
+int audio_bitrate_kbps(void)
+{
+    int br = g_bitrate_kbps;
+    return (br > 0) ? br : 320;
+}
+
+int audio_channels(void)
+{
+    int ch = g_channels;
+    return (ch == 1) ? 1 : 2;
+}
+
+const char *audio_state_str(void)
+{
+    int st = g_state;
+    if (st == AUDIO_PLAYING) return "playing";
+    if (st == AUDIO_PAUSED)  return "paused";
+    return "stopped";
+}
+
+int audio_battery_percent(void)
+{
+    static int64_t s_last_us = 0;
+    static int     s_pct = 100;
+    int64_t now = sceKernelGetSystemTimeWide();
+
+    if (s_last_us == 0 || (now - s_last_us) >= 1000000) {
+        int p = scePowerGetBatteryLifePercent();
+        if (p < 0)   p = 100;
+        if (p > 100) p = 100;
+        s_pct = p;
+        s_last_us = now;
+    }
+    return s_pct;
+}
+
+int audio_clock_localtime(int *hour, int *minute, int *second)
+{
+    static int64_t        s_last_us = 0;
+    static ScePspDateTime s_dt;
+    static int            s_ok = 0;
+    int64_t now = sceKernelGetSystemTimeWide();
+
+    if (!s_ok || (now - s_last_us) >= 500000) {
+        if (sceRtcGetCurrentClockLocalTime(&s_dt) >= 0) {
+            s_ok = 1;
+            s_last_us = now;
+        }
+    }
+    if (s_ok) {
+        if (hour)   *hour   = (int)s_dt.hour;
+        if (minute) *minute = (int)s_dt.minute;
+        if (second) *second = (int)s_dt.second;
+        return 1;
+    }
+    if (hour)   *hour   = 0;
+    if (minute) *minute = 0;
+    if (second) *second = 0;
+    return 0;
+}
+
+void audio_clock_str(char *out, int outsz)
+{
+    int h = 0, m = 0;
+    if (!out || outsz <= 0) return;
+    audio_clock_localtime(&h, &m, NULL);
+    snprintf(out, (size_t)outsz, "%02d:%02d", h, m);
 }

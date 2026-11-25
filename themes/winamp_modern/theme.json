@@ -1,0 +1,161 @@
+{
+  "meta": {
+    "name": "WINAMP MODERN",
+    "author": "2TUFF Team",
+    "version": "2.0"
+  },
+  "screens": {
+    "now_playing": {
+      "bg_color": "#28344E",
+      "bg_image": "bg.png",
+      "elements": [
+        {
+          "type": "state_icon",
+          "bind": "playback",
+          "x": 26,
+          "y": 86,
+          "w": 12,
+          "h": 12,
+          "states": {
+            "playing": "assets/lcd_play.png",
+            "paused": "assets/lcd_pause.png",
+            "stopped": "assets/lcd_stop.png"
+          }
+        },
+        {
+          "type": "text",
+          "content": "{time_elapsed}",
+          "face": "mono",
+          "font": "lg",
+          "x": 42,
+          "y": 76,
+          "max_w": 92,
+          "color": "#ECF4FF",
+          "scale": 1.15,
+          "align": "center",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{bitrate}",
+          "face": "sans",
+          "font": "sm",
+          "x": 178,
+          "y": 77,
+          "max_w": 34,
+          "color": "#1C326E",
+          "scale": 0.78,
+          "align": "center",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{sample_rate_khz}",
+          "face": "sans",
+          "font": "sm",
+          "x": 246,
+          "y": 77,
+          "max_w": 26,
+          "color": "#1C326E",
+          "scale": 0.78,
+          "align": "center",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{channels}",
+          "face": "sans",
+          "font": "sm",
+          "x": 162,
+          "y": 96,
+          "max_w": 48,
+          "color": "#1C326E",
+          "scale": 0.72,
+          "align": "center",
+          "scroll": false
+        },
+        {
+          "type": "visualizer",
+          "x": 286,
+          "y": 76,
+          "w": 112,
+          "h": 50,
+          "bars": 16,
+          "gap": 2,
+          "color": "#DCE8FF",
+          "peak_color": "#FFFFFF",
+          "style": "segmented"
+        },
+        {
+          "type": "text",
+          "content": "{artist} - {title}",
+          "face": "win95",
+          "font": "sm",
+          "x": 24,
+          "y": 142,
+          "max_w": 380,
+          "color": "#DCE8FF",
+          "scale": 1.0,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "progress_bar",
+          "x": 16,
+          "y": 187,
+          "w": 328,
+          "h": 5,
+          "rounded": true,
+          "bg_color": "none",
+          "fill_color": "#6A8FD8",
+          "thumb_image": "assets/seek_thumb.png",
+          "thumb_w": 28,
+          "thumb_h": 12
+        },
+        {
+          "type": "state_icon",
+          "bind": "playback",
+          "x": 48,
+          "y": 218,
+          "w": 120,
+          "h": 40,
+          "states": {
+            "playing": "assets/play_on.png",
+            "paused": "assets/pause_on.png",
+            "stopped": "assets/stop_on.png"
+          }
+        }
+      ]
+    },
+    "library": {
+      "bg_color": "#D4DAE4",
+      "bg_image": "bg_library.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#182030",
+        "text_dim": "#4A566E",
+        "accent": "#244484",
+        "highlight_bg": "#244484",
+        "highlight_text": "#FFFFFF",
+        "border": "#8C98AC",
+        "header_bg": "#304064",
+        "header_text": "#ECF4FF"
+      }
+    },
+    "record": {
+      "bg_color": "#D4DAE4",
+      "bg_image": "bg_record.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#182030",
+        "text_dim": "#4A566E",
+        "accent": "#244484",
+        "highlight_bg": "#244484",
+        "highlight_text": "#FFFFFF",
+        "border": "#8C98AC",
+        "header_bg": "#304064",
+        "header_text": "#ECF4FF"
+      }
+    }
+  }
+}

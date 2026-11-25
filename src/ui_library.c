@@ -12,6 +12,7 @@
 #include "config.h"
 #include "controls.h"
 #include "image.h"
+#include "theme_json.h"
 
 #define LIB_ROW_H   GRID
 #define LIB_VISIBLE 10
@@ -27,7 +28,7 @@
 
 #define SET_W       284
 #define SET_DUR     0.22f
-#define SET_ROWS    4
+#define SET_ROWS    5
 
 static float ease01(float a)
 {
@@ -74,7 +75,9 @@ static void cc_flush(void)
 
 static void cc_sync(void)
 {
-    int th = (int)theme_current();
+    int th = theme_json_is_active()
+             ? (1000 + (int)(str_hash(theme_json_active_folder()) & 0x7FFFFF))
+             : (int)theme_current();
     int di = image_dither();
     if (th != g_cc_theme || di != g_cc_dither) {
         cc_flush();
@@ -140,27 +143,31 @@ static void put_center_clip(int cx, int y, unsigned int col, const char *s, int 
 {
     int cw    = sh_name_cw();
     int maxch = maxw / cw;
-    char clean[256];
-    int len   = text_to_ascii(s, clean, (int)sizeof(clean));
-    const char *draw = clean;
-    char tmp[64];
+    char tmp[128];
+    const char *draw = s ? s : "";
     int tw;
 
-    if (maxch < 1) return;
-    if (len > maxch) {
-        if (maxch > (int)sizeof(tmp) - 1) maxch = (int)sizeof(tmp) - 1;
-        if (maxch >= 3) {
-            memcpy(tmp, clean, (size_t)(maxch - 2));
-            tmp[maxch - 2] = '.';
-            tmp[maxch - 1] = '.';
-            tmp[maxch]     = '\0';
-        } else {
-            memcpy(tmp, clean, (size_t)maxch);
-            tmp[maxch] = '\0';
+    if (maxch < 1 || !draw[0]) return;
+    tw = (int)(text_w(F_SM, draw) * SH_NAME_SCALE + 0.5f);
+    if (tw > maxw) {
+        int len = (int)strlen(draw);
+        if (len > (int)sizeof(tmp) - 1) len = (int)sizeof(tmp) - 1;
+        memcpy(tmp, draw, (size_t)len);
+        tmp[len] = '\0';
+        while (len > 2 && (int)(text_w(F_SM, tmp) * SH_NAME_SCALE + 0.5f) > maxw) {
+            len--;
+            while (len > 0 && ((unsigned char)tmp[len] & 0xC0) == 0x80) len--;
+            if (len >= 2) {
+                tmp[len - 2] = '.';
+                tmp[len - 1] = '.';
+                tmp[len]     = '\0';
+            } else {
+                tmp[len] = '\0';
+            }
         }
         draw = tmp;
+        tw = (int)(text_w(F_SM, draw) * SH_NAME_SCALE + 0.5f);
     }
-    tw = (int)(text_w(F_SM, draw) * SH_NAME_SCALE + 0.5f);
     text_put_scaled(F_SM, cx - tw / 2, y, col, draw, SH_NAME_SCALE);
 }
 
@@ -244,10 +251,17 @@ static void shelf_tile(int cellx, int celltop, const ShelfItem *it, int sel, int
                        with_alpha(sel ? TH.ink : TH.ink_dim, alpha));
     } else {
         Texture *t = cc_get(it->rec);
-        if (t) gfx_blit_nn(t, (float)ax, (float)ay, SH_ART, SH_ART,
-                           with_alpha(RGB(255, 255, 255), alpha));
-        else   gfx_quad((float)ax, (float)ay, SH_ART, SH_ART,
-                        with_alpha(TH.panel, alpha));
+        if (t) {
+            if (image_dither())
+                gfx_blit_nn(t, (float)ax, (float)ay, SH_ART, SH_ART,
+                            with_alpha(RGB(255, 255, 255), alpha));
+            else
+                gfx_blit(t, (float)ax, (float)ay, SH_ART, SH_ART,
+                         with_alpha(RGB(255, 255, 255), alpha));
+        } else {
+            gfx_quad((float)ax, (float)ay, SH_ART, SH_ART,
+                     with_alpha(TH.panel, alpha));
+        }
         gfx_rect_outline((float)(ax - 1), (float)(ay - 1), SH_ART + 2, SH_ART + 2,
                          1, with_alpha(TH.rule, alpha));
     }
@@ -392,9 +406,19 @@ static void shelf_input(int count)
     }
 }
 
-static void settings_toggle_theme(void)
+static void settings_cycle_theme(int dir)
 {
-    theme_set((ThemeId)((theme_current() + 1) % THEME_COUNT));
+    theme_json_cycle(dir);
+    cc_flush();
+    if (g_app.preview_tex) { tex_free(g_app.preview_tex); g_app.preview_tex = NULL; }
+    g_app.preview_for = -1;
+    config_save();
+}
+
+static void settings_reload_theme(void)
+{
+    theme_json_reload();
+    cc_flush();
     if (g_app.preview_tex) { tex_free(g_app.preview_tex); g_app.preview_tex = NULL; }
     g_app.preview_for = -1;
     config_save();
@@ -402,7 +426,11 @@ static void settings_toggle_theme(void)
 
 static void settings_toggle_font(void)
 {
-    text_set_face(text_current_face() == FACE_PLEX ? FACE_PIXEL : FACE_PLEX);
+    FontFace cur = text_current_face();
+    FontFace next = (cur == FACE_SANS)  ? FACE_WIN95
+                  : (cur == FACE_WIN95) ? FACE_PLEX
+                  : (cur == FACE_PLEX)  ? FACE_PIXEL : FACE_SANS;
+    text_set_face(next);
     config_save();
 }
 
@@ -459,17 +487,20 @@ static void draw_settings(void)
     gfx_quad((float)px, 0, 3, SCR_H, TH.accent);
 
     text_put(F_LG, ix, 12, TH.ink, "SETTINGS");
-    ui_rule(px + 10, 48, SET_W - 20);
+    ui_rule(px + 10, 44, SET_W - 20);
 
-    set_row(0, px, 58, "THEME", TH.name);
-    set_row(1, px, 84, "FONT",
-            text_current_face() == FACE_PIXEL ? "PIXELIFY" : "PLEX MONO");
-    set_row(2, px, 110, "COVER",
+    set_row(0, px, 52,  "THEME",  theme_json_display_name());
+    set_row(1, px, 76,  "FONT",
+            text_current_face() == FACE_SANS  ? "SANS SERIF" :
+            text_current_face() == FACE_WIN95 ? "WIN95 PIXEL" :
+            text_current_face() == FACE_PIXEL ? "PIXELIFY"   : "PLEX MONO");
+    set_row(2, px, 100, "COVER",
             image_dither() ? "DITHERED" : "ORIGINAL");
-    set_row(3, px, 136, "VIEW",
+    set_row(3, px, 124, "VIEW",
             libview_current() == LIBVIEW_SHELF ? "SHELF" : "LIST");
+    set_row(4, px, 148, "RELOAD", "PRESS X");
 
-    y = 172;
+    y = 180;
     text_put(F_SM, ix, y, TH.ink_mute, "LIBRARY");
     ui_dotrule(px + 10, y + 15, SET_W - 20);
     snprintf(buf, sizeof(buf), "%d", g_app.lib.album_count);
@@ -678,6 +709,11 @@ void scr_library(void)
     if (shelf)                         count = shelf_count();
     else if (g_app.mode == MODE_TREES) count = g_app.lib.tree_count;
 
+    if (HELD(PSP_CTRL_LTRIGGER) && HELD(PSP_CTRL_RTRIGGER) && PRESSED(PSP_CTRL_SELECT)) {
+        settings_reload_theme();
+        return;
+    }
+
     if (g_app.settings_open) {
 
         if (PRESSED(PSP_CTRL_TRIANGLE) || PRESSED(PSP_CTRL_CIRCLE))
@@ -685,12 +721,16 @@ void scr_library(void)
         if (PRESSED(PSP_CTRL_UP)   && g_app.settings_sel > 0) g_app.settings_sel--;
         if (PRESSED(PSP_CTRL_DOWN) && g_app.settings_sel < SET_ROWS - 1)
             g_app.settings_sel++;
+        if (PRESSED(PSP_CTRL_SQUARE))
+            settings_reload_theme();
         if (PRESSED(PSP_CTRL_CROSS) || PRESSED(PSP_CTRL_LEFT) ||
             PRESSED(PSP_CTRL_RIGHT)) {
-            if      (g_app.settings_sel == 0) settings_toggle_theme();
+            int dir = PRESSED(PSP_CTRL_LEFT) ? -1 : 1;
+            if      (g_app.settings_sel == 0) settings_cycle_theme(dir);
             else if (g_app.settings_sel == 1) settings_toggle_font();
             else if (g_app.settings_sel == 2) settings_toggle_cover();
-            else                              settings_toggle_view();
+            else if (g_app.settings_sel == 3) settings_toggle_view();
+            else                              settings_reload_theme();
         }
     } else if (g_app.controls_open) {
 
@@ -824,11 +864,15 @@ void scr_library(void)
         }
 
         ui_frame(PV_X - 2, PV_Y - 2, PV + 4, PV + 4);
-        if (g_app.preview_tex)
-            gfx_blit_nn(g_app.preview_tex, PV_X, PV_Y, PV, PV, RGB(255, 255, 255));
-        else
+        if (g_app.preview_tex) {
+            if (image_dither())
+                gfx_blit_nn(g_app.preview_tex, PV_X, PV_Y, PV, PV, RGB(255, 255, 255));
+            else
+                gfx_blit(g_app.preview_tex, PV_X, PV_Y, PV, PV, RGB(255, 255, 255));
+        } else {
             ui_grid(F_SM, PV_X, PV_Y, PV / font_cw(F_SM),
                     PV / font_ch(F_SM), GC_MED, TH.rule);
+        }
 
         if (count > 0) {
             Record *r = &list[g_app.lib_sel];

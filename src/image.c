@@ -9,9 +9,14 @@
 #include "image.h"
 #include "theme.h"
 
-static int g_cover_dither = 1;
+static int g_cover_dither = 0;
+static int g_cover_radius = 0;
+
 void image_set_dither(int on) { g_cover_dither = on ? 1 : 0; }
 int  image_dither(void)       { return g_cover_dither; }
+
+void image_set_corner_radius(int radius) { g_cover_radius = (radius > 0) ? radius : 0; }
+int  image_corner_radius(void)           { return g_cover_radius; }
 
 struct jerr_mgr {
     struct jpeg_error_mgr pub;
@@ -52,6 +57,73 @@ static void dither_tex(Texture *t)
     }
 }
 
+static void clamp_texture_borders(Texture *t)
+{
+    int x, y;
+    if (!t || !t->data || t->w <= 0 || t->h <= 0) return;
+    if (t->w < t->tw) {
+        for (y = 0; y < t->h; y++)
+            t->data[y * t->tw + t->w] = t->data[y * t->tw + (t->w - 1)];
+    }
+    if (t->h < t->th) {
+        for (x = 0; x < t->w; x++)
+            t->data[t->h * t->tw + x] = t->data[(t->h - 1) * t->tw + x];
+        if (t->w < t->tw)
+            t->data[t->h * t->tw + t->w] = t->data[(t->h - 1) * t->tw + (t->w - 1)];
+    }
+}
+
+void image_apply_rounded_corners(Texture *t, int radius)
+{
+    int x, y, max_r;
+    float r;
+    if (!t || !t->data || t->w <= 0 || t->h <= 0 || radius <= 0)
+        return;
+
+    max_r = (t->w < t->h ? t->w : t->h) / 2;
+    if (radius > max_r) radius = max_r;
+    r = (float)radius;
+
+    for (y = 0; y < t->h; y++) {
+        float cy = -1.0f;
+        if (y < radius)            cy = r;
+        else if (y >= t->h - radius) cy = (float)(t->h - radius);
+
+        for (x = 0; x < t->w; x++) {
+            float cx = -1.0f;
+            uint32_t px = t->data[y * t->tw + x];
+            unsigned int a = (px >> 24) & 0xFFu;
+            if (a == 0) continue;
+
+            if (x < radius)            cx = r;
+            else if (x >= t->w - radius) cx = (float)(t->w - radius);
+
+            if (cx >= 0.0f && cy >= 0.0f) {
+                float dx = ((float)x + 0.5f) - cx;
+                float dy = ((float)y + 0.5f) - cy;
+                float dist = sqrtf(dx * dx + dy * dy);
+                float cov = (r + 0.5f) - dist;
+                if (cov <= 0.0f) {
+                    t->data[y * t->tw + x] = px & 0x00FFFFFFu;
+                } else if (cov < 1.0f) {
+                    unsigned int na = (unsigned int)((float)a * cov + 0.5f);
+                    t->data[y * t->tw + x] = (px & 0x00FFFFFFu) | (na << 24);
+                }
+            }
+        }
+    }
+
+    clamp_texture_borders(t);
+    tex_upload(t);
+}
+
+static inline int clamp_u8(int v)
+{
+    if (v < 0)   return 0;
+    if (v > 255) return 255;
+    return v;
+}
+
 static Texture *finish_decode(unsigned char *rgb, int dw, int dh, int size)
 {
     Texture *t;
@@ -66,29 +138,72 @@ static Texture *finish_decode(unsigned char *rgb, int dw, int dh, int size)
     if (!t) return NULL;
 
     for (y = 0; y < size; y++) {
-        int sy0 = oy + (int)((long long)y       * crop / size);
-        int sy1 = oy + (int)((long long)(y + 1) * crop / size);
+        /* 2x2 sub-pixel supersampling on top of integer box-filter range */
+        float fy0 = (float)oy + ((float)y       * (float)crop) / (float)size;
+        float fy1 = (float)oy + ((float)(y + 1) * (float)crop) / (float)size;
+        int sy0 = (int)fy0;
+        int sy1 = (int)(fy1 + 0.999f);
         if (sy1 <= sy0) sy1 = sy0 + 1;
+        if (sy0 < 0)    sy0 = 0;
         if (sy1 > dh)   sy1 = dh;
+
         for (x = 0; x < size; x++) {
-            int sx0 = ox + (int)((long long)x       * crop / size);
-            int sx1 = ox + (int)((long long)(x + 1) * crop / size);
-            unsigned int sr = 0, sg = 0, sb = 0, cnt = 0;
-            int yy, xx;
+            float fx0 = (float)ox + ((float)x       * (float)crop) / (float)size;
+            float fx1 = (float)ox + ((float)(x + 1) * (float)crop) / (float)size;
+            int sx0 = (int)fx0;
+            int sx1 = (int)(fx1 + 0.999f);
+            unsigned int sr = 0, sg = 0, sb = 0, wsum = 0;
+            int yy, xx, r, g, b;
+
             if (sx1 <= sx0) sx1 = sx0 + 1;
+            if (sx0 < 0)    sx0 = 0;
             if (sx1 > dw)   sx1 = dw;
+
             for (yy = sy0; yy < sy1; yy++) {
                 const unsigned char *row = rgb + (size_t)yy * dw * 3;
+                unsigned int wy = (yy > sy0 && yy + 1 < sy1) ? 2u : 1u;
                 for (xx = sx0; xx < sx1; xx++) {
                     const unsigned char *p = row + (size_t)xx * 3;
-                    sr += p[0]; sg += p[1]; sb += p[2]; cnt++;
+                    unsigned int wx = (xx > sx0 && xx + 1 < sx1) ? 2u : 1u;
+                    unsigned int w  = wx * wy;
+                    sr += (unsigned int)p[0] * w;
+                    sg += (unsigned int)p[1] * w;
+                    sb += (unsigned int)p[2] * w;
+                    wsum += w;
                 }
             }
-            if (cnt == 0) cnt = 1;
-            t->data[y * t->tw + x] = RGBA(sr / cnt, sg / cnt, sb / cnt, 255);
+            if (wsum == 0) wsum = 1;
+            r = (int)(sr / wsum);
+            g = (int)(sg / wsum);
+            b = (int)(sb / wsum);
+
+            if (!g_cover_dither) {
+                /* Subtle vibrancy & micro-contrast boost for crisp True Color covers */
+                int luma = (r * 77 + g * 150 + b * 29) >> 8;
+                /* Slight contrast S-curve (~5%) around midpoint 128 */
+                r = 128 + (((r - 128) * 268) >> 8);
+                g = 128 + (((g - 128) * 268) >> 8);
+                b = 128 + (((b - 128) * 268) >> 8);
+                /* Vibrancy saturation boost (~11%) around luminance */
+                r = luma + (((r - luma) * 284) >> 8);
+                g = luma + (((g - luma) * 284) >> 8);
+                b = luma + (((b - luma) * 284) >> 8);
+                r = clamp_u8(r);
+                g = clamp_u8(g);
+                b = clamp_u8(b);
+            }
+
+            t->data[y * t->tw + x] = RGBA(r, g, b, 255);
         }
     }
-    if (g_cover_dither) dither_tex(t);
+
+    if (g_cover_dither) {
+        dither_tex(t);
+    } else if (g_cover_radius > 0) {
+        image_apply_rounded_corners(t, g_cover_radius);
+    }
+
+    clamp_texture_borders(t);
     tex_upload(t);
     return t;
 }
@@ -97,17 +212,19 @@ static Texture *decode_common(struct jpeg_decompress_struct *cinfo, int size)
 {
     unsigned char *rgb = NULL;
     Texture *tex = NULL;
-    int dw, dh, denom, row_stride;
+    int dw, dh, denom, row_stride, target_decode_min;
     JSAMPROW rowptr[1];
 
     cinfo->out_color_space = JCS_RGB;
 
     jpeg_calc_output_dimensions(cinfo);
+    target_decode_min = size * 2;
+    if (target_decode_min > 512) target_decode_min = 512;
     denom = 1;
     while (denom < 8) {
-        int ow = cinfo->image_width / (denom * 2);
-        int oh = cinfo->image_height / (denom * 2);
-        if (ow < size || oh < size) break;
+        int ow = (int)cinfo->image_width / (denom * 2);
+        int oh = (int)cinfo->image_height / (denom * 2);
+        if (ow < target_decode_min || oh < target_decode_min) break;
         denom *= 2;
     }
     cinfo->scale_num = 1;
@@ -284,7 +401,197 @@ Texture *image_make_placeholder(int size, unsigned int seed)
             t->data[y * t->tw + x] = RGBA(L, L, L, 255);
         }
     }
-    if (g_cover_dither) dither_tex(t);
+    if (g_cover_dither) {
+        dither_tex(t);
+    } else if (g_cover_radius > 0) {
+        image_apply_rounded_corners(t, g_cover_radius);
+    }
+    clamp_texture_borders(t);
     tex_upload(t);
     return t;
+}
+
+static Texture *rgba_to_texture(const unsigned char *rgba, int sw, int sh)
+{
+    Texture *t;
+    int dw, dh, x, y;
+
+    if (!rgba || sw <= 0 || sh <= 0) return NULL;
+    dw = (sw > 512) ? 512 : sw;
+    dh = (sh > 512) ? 512 : sh;
+
+    t = tex_create(dw, dh);
+    if (!t) return NULL;
+
+    if (dw == sw && dh == sh) {
+        for (y = 0; y < dh; y++) {
+            const unsigned char *src = rgba + (size_t)y * sw * 4;
+            uint32_t *dst = t->data + (size_t)y * t->tw;
+            for (x = 0; x < dw; x++) {
+                dst[x] = RGBA(src[0], src[1], src[2], src[3]);
+                src += 4;
+            }
+        }
+    } else {
+        for (y = 0; y < dh; y++) {
+            int sy0 = (int)((long long)y * sh / dh);
+            int sy1 = (int)((long long)(y + 1) * sh / dh);
+            if (sy1 <= sy0) sy1 = sy0 + 1;
+            if (sy1 > sh)   sy1 = sh;
+            for (x = 0; x < dw; x++) {
+                int sx0 = (int)((long long)x * sw / dw);
+                int sx1 = (int)((long long)(x + 1) * sw / dw);
+                unsigned int sr = 0, sg = 0, sb = 0, sa = 0, cnt = 0;
+                int yy, xx;
+                if (sx1 <= sx0) sx1 = sx0 + 1;
+                if (sx1 > sw)   sx1 = sw;
+                for (yy = sy0; yy < sy1; yy++) {
+                    const unsigned char *row = rgba + (size_t)yy * sw * 4;
+                    for (xx = sx0; xx < sx1; xx++) {
+                        const unsigned char *p = row + (size_t)xx * 4;
+                        sr += p[0]; sg += p[1]; sb += p[2]; sa += p[3];
+                        cnt++;
+                    }
+                }
+                if (cnt == 0) cnt = 1;
+                t->data[y * t->tw + x] = RGBA(sr / cnt, sg / cnt, sb / cnt, sa / cnt);
+            }
+        }
+    }
+
+    clamp_texture_borders(t);
+    tex_upload(t);
+    return t;
+}
+
+static Texture *image_load_png_rgba_file(const char *path)
+{
+    png_image img;
+    unsigned char *rgba;
+    Texture *t;
+
+    memset(&img, 0, sizeof(img));
+    img.version = PNG_IMAGE_VERSION;
+    if (!png_image_begin_read_from_file(&img, path))
+        return NULL;
+
+    img.format = PNG_FORMAT_RGBA;
+    rgba = (unsigned char *)malloc(PNG_IMAGE_SIZE(img));
+    if (!rgba) {
+        png_image_free(&img);
+        return NULL;
+    }
+
+    if (!png_image_finish_read(&img, NULL, rgba, 0, NULL)) {
+        free(rgba);
+        png_image_free(&img);
+        return NULL;
+    }
+
+    t = rgba_to_texture(rgba, (int)img.width, (int)img.height);
+    free(rgba);
+    png_image_free(&img);
+    return t;
+}
+
+static Texture *image_load_jpeg_rgba_file(const char *path)
+{
+    struct jpeg_decompress_struct cinfo;
+    struct jerr_mgr jerr;
+    unsigned char *rgb = NULL;
+    unsigned char *rgba = NULL;
+    Texture *tex = NULL;
+    FILE *fp;
+    int dw, dh, denom, row_stride, i, npix;
+    JSAMPROW rowptr[1];
+
+    fp = fopen(path, "rb");
+    if (!fp) return NULL;
+
+    cinfo.err = jpeg_std_error(&jerr.pub);
+    jerr.pub.error_exit = jerr_exit;
+    if (setjmp(jerr.jb)) {
+        free(rgb);
+        free(rgba);
+        jpeg_destroy_decompress(&cinfo);
+        fclose(fp);
+        return NULL;
+    }
+
+    jpeg_create_decompress(&cinfo);
+    jpeg_stdio_src(&cinfo, fp);
+    jpeg_read_header(&cinfo, TRUE);
+    cinfo.out_color_space = JCS_RGB;
+
+    jpeg_calc_output_dimensions(&cinfo);
+    denom = 1;
+    while (denom < 8) {
+        int ow = (int)cinfo.image_width / denom;
+        int oh = (int)cinfo.image_height / denom;
+        if (ow <= 512 && oh <= 512) break;
+        denom *= 2;
+    }
+    cinfo.scale_num = 1;
+    cinfo.scale_denom = (unsigned int)denom;
+
+    jpeg_start_decompress(&cinfo);
+    dw = (int)cinfo.output_width;
+    dh = (int)cinfo.output_height;
+    if (cinfo.output_components != 3 || dw <= 0 || dh <= 0) {
+        jpeg_abort_decompress(&cinfo);
+        jpeg_destroy_decompress(&cinfo);
+        fclose(fp);
+        return NULL;
+    }
+
+    row_stride = dw * 3;
+    rgb = (unsigned char *)malloc((size_t)row_stride * dh);
+    if (!rgb) {
+        jpeg_abort_decompress(&cinfo);
+        jpeg_destroy_decompress(&cinfo);
+        fclose(fp);
+        return NULL;
+    }
+
+    while ((int)cinfo.output_scanline < dh) {
+        rowptr[0] = rgb + (size_t)cinfo.output_scanline * row_stride;
+        jpeg_read_scanlines(&cinfo, rowptr, 1);
+    }
+    jpeg_finish_decompress(&cinfo);
+    jpeg_destroy_decompress(&cinfo);
+    fclose(fp);
+
+    npix = dw * dh;
+    rgba = (unsigned char *)malloc((size_t)npix * 4);
+    if (rgba) {
+        for (i = 0; i < npix; i++) {
+            rgba[i * 4 + 0] = rgb[i * 3 + 0];
+            rgba[i * 4 + 1] = rgb[i * 3 + 1];
+            rgba[i * 4 + 2] = rgb[i * 3 + 2];
+            rgba[i * 4 + 3] = 255;
+        }
+        tex = rgba_to_texture(rgba, dw, dh);
+        free(rgba);
+    }
+    free(rgb);
+    return tex;
+}
+
+Texture *image_load_rgba_file(const char *path)
+{
+    unsigned char sig[4];
+    FILE *fp;
+    size_t n;
+
+    if (!path || !path[0]) return NULL;
+    fp = fopen(path, "rb");
+    if (!fp) return NULL;
+    n = fread(sig, 1, 4, fp);
+    fclose(fp);
+
+    if (n >= 4 && sig[0] == 0x89 && sig[1] == 'P' && sig[2] == 'N' && sig[3] == 'G')
+        return image_load_png_rgba_file(path);
+    if (n >= 2 && sig[0] == 0xFF && sig[1] == 0xD8)
+        return image_load_jpeg_rgba_file(path);
+    return NULL;
 }

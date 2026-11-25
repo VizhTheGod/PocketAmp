@@ -1,0 +1,283 @@
+{
+  "meta": {
+    "name": "VINYL CARD",
+    "author": "2TUFF Team",
+    "version": "3.0"
+  },
+  "screens": {
+    "now_playing": {
+      "bg_color": "#ECEFF3",
+      "bg_image": "bg_nowplaying.png",
+      "elements": [
+        {
+          "type": "rect",
+          "x": 160,
+          "y": 50,
+          "w": 312,
+          "h": 172,
+          "radius": 22,
+          "shadow": true,
+          "color": "#FFFFFF"
+        },
+        {
+          "type": "image",
+          "src": "assets/vinyl.png",
+          "x": 82,
+          "y": 54,
+          "w": 164,
+          "h": 164,
+          "alpha": 255,
+          "spin_rpm": 33.3,
+          "spin_when_playing": true
+        },
+        {
+          "type": "album_art",
+          "x": 0,
+          "y": 32,
+          "w": 208,
+          "h": 208,
+          "dither": false,
+          "radius": 0,
+          "shadow": true,
+          "gloss": false,
+          "fallback": "assets/default_cover.png"
+        },
+        {
+          "type": "text",
+          "content": "{clock} \u00b7 {battery}",
+          "show_on_select": true,
+          "face": "sans",
+          "font": "sm",
+          "x": 418,
+          "y": 58,
+          "max_w": 96,
+          "color": "#9499A3",
+          "scale": 0.72,
+          "align": "right",
+          "scroll": false
+        },
+        {
+          "type": "page_dots",
+          "x": 438,
+          "y": 64,
+          "radius": 3,
+          "gap": 10,
+          "count": 2,
+          "color": "#B8BDC7",
+          "active_color": "#111111"
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{title}",
+          "face": "sans",
+          "font": "lg",
+          "x": 254,
+          "y": 74,
+          "max_w": 198,
+          "color": "#111111",
+          "scale": 1.0,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{artist}",
+          "face": "sans",
+          "font": "sm",
+          "x": 254,
+          "y": 104,
+          "max_w": 198,
+          "color": "#555860",
+          "scale": 1.0,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "progress_bar",
+          "view": "cover",
+          "x": 254,
+          "y": 140,
+          "w": 198,
+          "h": 6,
+          "rounded": true,
+          "bg_color": "#BDBFC7",
+          "fill_color": "#111111",
+          "thumb_radius": 5,
+          "thumb_color": "#111111",
+          "halo_radius": 9,
+          "halo_color": "#28000000",
+          "style": "solid"
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{elapsed}",
+          "face": "sans",
+          "font": "sm",
+          "x": 254,
+          "y": 154,
+          "max_w": 72,
+          "color": "#8E939E",
+          "scale": 0.88,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{duration}",
+          "face": "sans",
+          "font": "sm",
+          "x": 452,
+          "y": 154,
+          "max_w": 72,
+          "color": "#8E939E",
+          "scale": 0.88,
+          "align": "right",
+          "scroll": false
+        },
+        {
+          "type": "rect",
+          "view": "cover",
+          "x": 254,
+          "y": 180,
+          "w": 80,
+          "h": 18,
+          "radius": 9,
+          "color": "#EFEFEF"
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{codec} {sample_rate_khz_tag}",
+          "face": "sans",
+          "font": "sm",
+          "x": 254,
+          "y": 182,
+          "max_w": 80,
+          "color": "#686D76",
+          "scale": 0.78,
+          "align": "center",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "view": "lyrics",
+          "content": "{title}",
+          "face": "sans",
+          "font": "sm",
+          "x": 254,
+          "y": 60,
+          "max_w": 170,
+          "color": "#8E939E",
+          "scale": 0.85,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "lyrics",
+          "view": "lyrics",
+          "x": 254,
+          "y": 82,
+          "w": 198,
+          "h": 92,
+          "color": "#8E939E",
+          "active_color": "#111111",
+          "align": "left",
+          "empty_text": "NO LYRICS"
+        },
+        {
+          "type": "progress_bar",
+          "view": "lyrics",
+          "x": 254,
+          "y": 190,
+          "w": 198,
+          "h": 4,
+          "rounded": true,
+          "bg_color": "#BDBFC7",
+          "fill_color": "#111111",
+          "thumb_radius": 3,
+          "thumb_color": "#111111",
+          "halo_radius": 6,
+          "halo_color": "#22000000",
+          "style": "solid"
+        },
+        {
+          "type": "text",
+          "view": "viz",
+          "content": "{title}",
+          "face": "sans",
+          "font": "sm",
+          "x": 254,
+          "y": 60,
+          "max_w": 170,
+          "color": "#111111",
+          "scale": 0.9,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "visualizer",
+          "view": "viz",
+          "x": 254,
+          "y": 86,
+          "w": 198,
+          "h": 84,
+          "bars": 22,
+          "gap": 3,
+          "color": "#111111",
+          "peak_color": "#8E939E",
+          "style": "wave"
+        },
+        {
+          "type": "progress_bar",
+          "view": "viz",
+          "x": 254,
+          "y": 190,
+          "w": 198,
+          "h": 4,
+          "rounded": true,
+          "bg_color": "#BDBFC7",
+          "fill_color": "#111111",
+          "thumb_radius": 3,
+          "thumb_color": "#111111",
+          "halo_radius": 6,
+          "halo_color": "#22000000",
+          "style": "solid"
+        }
+      ]
+    },
+    "library": {
+      "bg_color": "#ECEFF3",
+      "bg_image": "bg_library.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#111111",
+        "text_dim": "#6E727A",
+        "accent": "#111111",
+        "highlight_bg": "#111111",
+        "highlight_text": "#FFFFFF",
+        "border": "#D5D9E0",
+        "header_bg": "#FFFFFF",
+        "header_text": "#111111"
+      }
+    },
+    "record": {
+      "bg_color": "#ECEFF3",
+      "bg_image": "bg_record.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#111111",
+        "text_dim": "#6E727A",
+        "accent": "#111111",
+        "highlight_bg": "#111111",
+        "highlight_text": "#FFFFFF",
+        "border": "#D5D9E0",
+        "header_bg": "#FFFFFF",
+        "header_text": "#111111"
+      }
+    }
+  }
+}

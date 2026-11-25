@@ -8,6 +8,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "theme.h"
+#include "theme_json.h"
 #include "audio.h"
 #include "library.h"
 #include "config.h"
@@ -63,6 +64,12 @@ int main(int argc, char *argv[])
     if (audio_init() < 0) {
 
     }
+    memset(&g_app, 0, sizeof(g_app));
+    g_app.screen = SCREEN_LIBRARY;
+    g_app.mode = MODE_ALBUMS;
+    g_app.preview_for = -1;
+
+    theme_json_init(argc > 0 ? argv[0] : 0);
     config_init(argc > 0 ? argv[0] : 0);
     config_load();
     metacache_init(argc > 0 ? argv[0] : 0);
@@ -70,10 +77,6 @@ int main(int argc, char *argv[])
     favorites_init(argc > 0 ? argv[0] : 0);
     favorites_load();
 
-    memset(&g_app, 0, sizeof(g_app));
-    g_app.screen = SCREEN_LIBRARY;
-    g_app.mode = MODE_ALBUMS;
-    g_app.preview_for = -1;
     library_scan(&g_app.lib, MUSIC_ROOTS, NUM_MUSIC_ROOTS);
     favorites_attach(&g_app.lib);
     if (g_app.lib.album_count == 0) {
@@ -91,6 +94,7 @@ int main(int argc, char *argv[])
         g_app.time += gfx_dt();
         handle_auto_advance();
 
+        theme_json_apply_screen((int)g_app.screen);
         gfx_begin_frame();
         gfx_draw_background(g_app.time);
         switch (g_app.screen) {
@@ -98,6 +102,7 @@ int main(int argc, char *argv[])
         case SCREEN_RECORD:     scr_record();     break;
         case SCREEN_NOWPLAYING: scr_nowplaying(); break;
         }
+        theme_json_draw_toast(gfx_dt());
         gfx_end_frame();
     }
 
@@ -113,6 +118,7 @@ int main(int argc, char *argv[])
     metacache_free();
     favorites_save();
     favorites_free();
+    theme_json_shutdown();
     text_shutdown();
     gfx_shutdown();
 

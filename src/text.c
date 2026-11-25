@@ -5,6 +5,8 @@
 #include "gfx.h"
 #include "theme.h"
 #include "font_plex.h"
+#include "font_sans.h"
+#include "font_win95.h"
 
 typedef struct {
     Texture *tex;
@@ -13,10 +15,15 @@ typedef struct {
     const unsigned char *adv;
 } GFont;
 
-static GFont F[2][2];
-static int   g_face = FACE_PLEX;
+static GFont F[4][2];
+static int   g_face = FACE_SANS;
 
 typedef struct { float u, v; unsigned int color; float x, y, z; } GVtx;
+
+static int face_has_vi(int face)
+{
+    return (face == FACE_SANS || face == FACE_WIN95);
+}
 
 static Texture *build_atlas(const unsigned char *cov, int w, int h)
 {
@@ -44,17 +51,23 @@ static void set_font(int face, int sz, const unsigned char *cov, int w, int h,
 
 void text_init(void)
 {
-    set_font(FACE_PLEX,  F_SM, plex_sm, PLEX_SM_W, PLEX_SM_H, PLEX_SM_CW, PLEX_SM_CH, NULL);
-    set_font(FACE_PLEX,  F_LG, plex_lg, PLEX_LG_W, PLEX_LG_H, PLEX_LG_CW, PLEX_LG_CH, NULL);
+    set_font(FACE_PLEX,  F_SM, plex_sm,  PLEX_SM_W,  PLEX_SM_H,  PLEX_SM_CW,  PLEX_SM_CH,  NULL);
+    set_font(FACE_PLEX,  F_LG, plex_lg,  PLEX_LG_W,  PLEX_LG_H,  PLEX_LG_CW,  PLEX_LG_CH,  NULL);
 
-    set_font(FACE_PIXEL, F_SM, pixel_sm, PIX_SM_W, PIX_SM_H, PIX_SM_CW, PIX_SM_CH, pixel_sm_adv);
-    set_font(FACE_PIXEL, F_LG, pixel_lg, PIX_LG_W, PIX_LG_H, PIX_LG_CW, PIX_LG_CH, pixel_lg_adv);
+    set_font(FACE_PIXEL, F_SM, pixel_sm, PIX_SM_W,   PIX_SM_H,   PIX_SM_CW,   PIX_SM_CH,   pixel_sm_adv);
+    set_font(FACE_PIXEL, F_LG, pixel_lg, PIX_LG_W,   PIX_LG_H,   PIX_LG_CW,   PIX_LG_CH,   pixel_lg_adv);
+
+    set_font(FACE_SANS,  F_SM, sans_sm,  SANS_SM_W,  SANS_SM_H,  SANS_SM_CW,  SANS_SM_CH,  sans_sm_adv);
+    set_font(FACE_SANS,  F_LG, sans_lg,  SANS_LG_W,  SANS_LG_H,  SANS_LG_CW,  SANS_LG_CH,  sans_lg_adv);
+
+    set_font(FACE_WIN95, F_SM, win95_sm, WIN95_SM_W, WIN95_SM_H, WIN95_SM_CW, WIN95_SM_CH, win95_sm_adv);
+    set_font(FACE_WIN95, F_LG, win95_lg, WIN95_LG_W, WIN95_LG_H, WIN95_LG_CW, WIN95_LG_CH, win95_lg_adv);
 }
 
 void text_shutdown(void)
 {
     int face, sz;
-    for (face = 0; face < 2; face++)
+    for (face = 0; face < 4; face++)
         for (sz = 0; sz < 2; sz++) {
             tex_free(F[face][sz].tex); F[face][sz].tex = NULL;
         }
@@ -62,7 +75,8 @@ void text_shutdown(void)
 
 void text_set_face(FontFace face)
 {
-    if (face == FACE_PLEX || face == FACE_PIXEL) g_face = face;
+    if (face == FACE_PLEX || face == FACE_PIXEL || face == FACE_SANS || face == FACE_WIN95)
+        g_face = face;
 }
 FontFace text_current_face(void) { return (FontFace)g_face; }
 
@@ -96,12 +110,35 @@ static unsigned int utf8_decode_next(const unsigned char **ps)
     return 0xFFFDu;
 }
 
+static int vi_lookup_slot(unsigned int u)
+{
+    int lo = 0, hi = (int)(sizeof(VI_GLYPH_MAP) / sizeof(VI_GLYPH_MAP[0])) - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) >> 1;
+        unsigned int code = VI_GLYPH_MAP[mid].code;
+        if (code == u) return (int)VI_GLYPH_MAP[mid].slot;
+        if (code < u)  lo = mid + 1;
+        else           hi = mid - 1;
+    }
+    return -1;
+}
+
+static int vi_combine_nfd(unsigned char base_slot, unsigned int mark)
+{
+    int i, n = (int)(sizeof(VI_NFD_MAP) / sizeof(VI_NFD_MAP[0]));
+    for (i = 0; i < n; i++) {
+        if (VI_NFD_MAP[i].base_slot == base_slot && VI_NFD_MAP[i].mark == mark)
+            return (int)VI_NFD_MAP[i].out_slot;
+    }
+    return -1;
+}
+
 /* Maps a Unicode codepoint to printable ASCII (or 0 if it is a combining mark
  * such as macOS NFD Vietnamese diacritics that should be stripped). */
 static int unicode_to_ascii_char(unsigned int u)
 {
     if (u < 0x80)
-        return (u >= 0x20 && u < 0x7F) ? (int)u : ' ';
+        return (u >= 0x20 && u < 0x7F) ? (int)u : (int)u;
 
     /* Combining diacritical marks (macOS NFD accents, tone marks, horn, breve,
      * dot-below, zero-width space, UTF-8 BOM) -> skip completely */
@@ -189,20 +226,24 @@ static int unicode_to_ascii_char(unsigned int u)
         case 0x0179: case 0x017B: case 0x017D: return 'Z';
         case 0x017A: case 0x017C: case 0x017E: return 'z';
 
-        /* Common Unicode dashes, quotes, ellipsis */
+        /* Common Unicode dashes, quotes, ellipsis, middle dot & bullet */
         case 0x2010: case 0x2011: case 0x2012:
         case 0x2013: case 0x2014: case 0x2015: case 0x2212: return '-';
         case 0x2018: case 0x2019: case 0x201A: case 0x201B: return '\'';
         case 0x201C: case 0x201D: case 0x201E: case 0x201F:
         case 0x00AB: case 0x00BB: return '"';
         case 0x2026: return '.';
+        case 0x00B7: case 0x2022: case 0x2027: case 0x2219: case 0x25CF: return 0x12; /* GC_DOT */
         default: break;
     }
 
     return '?';
 }
 
-int text_to_ascii(const char *src, char *dst, int dstsz)
+/* Encodes a UTF-8 string into glyph indices for the currently active font face.
+ * When FACE_SANS or FACE_WIN95 is active, preserves full Vietnamese diacritics
+ * (both NFC and macOS NFD). When FACE_PLEX or FACE_PIXEL is active, folds to 7-bit ASCII. */
+static int text_encode_glyphs(const char *src, unsigned char *dst, int dstsz)
 {
     const unsigned char *p = (const unsigned char *)src;
     int o = 0;
@@ -215,17 +256,47 @@ int text_to_ascii(const char *src, char *dst, int dstsz)
         unsigned int u = utf8_decode_next(&p);
         int ch;
         if (u == 0) break;
+
+        if (face_has_vi(g_face)) {
+            if (u < 0x80) {
+                dst[o++] = (unsigned char)u;
+                continue;
+            }
+            /* Check if u is an NFD combining mark that combines with previous glyph */
+            if (o > 0 && u >= 0x0300 && u <= 0x036F) {
+                int comb = vi_combine_nfd(dst[o - 1], u);
+                if (comb > 0) {
+                    dst[o - 1] = (unsigned char)comb;
+                    continue;
+                }
+            }
+            /* Check if u is a precomposed Vietnamese character */
+            {
+                int slot = vi_lookup_slot(u);
+                if (slot > 0) {
+                    dst[o++] = (unsigned char)slot;
+                    continue;
+                }
+            }
+        }
+
         ch = unicode_to_ascii_char(u);
         if (ch == 0) continue; /* skip combining diacritical mark */
-        dst[o++] = (char)ch;
+        dst[o++] = (unsigned char)ch;
     }
     dst[o] = '\0';
     return o;
 }
 
+int text_to_ascii(const char *src, char *dst, int dstsz)
+{
+    return text_encode_glyphs(src, (unsigned char *)dst, dstsz);
+}
+
 static int glyph_adv(const GFont *fn, unsigned int c)
 {
-    if (c >= 128) c = '?';
+    unsigned int max_c = face_has_vi(g_face) ? 256u : 128u;
+    if (c >= max_c) c = '?';
     return fn->adv ? fn->adv[c] : fn->cw;
 }
 
@@ -235,35 +306,36 @@ int font_ch(Font f) { return F[FACE_PLEX][f].ch; }
 int text_w(Font f, const char *s)
 {
     const GFont *fn = &F[g_face][f];
-    char clean[512];
+    unsigned char clean[512];
     int n, i, w = 0;
 
     if (!s) return 0;
-    n = text_to_ascii(s, clean, (int)sizeof(clean));
+    n = text_encode_glyphs(s, clean, (int)sizeof(clean));
     if (!fn->adv) return n * fn->cw;
     for (i = 0; i < n; i++)
-        w += glyph_adv(fn, (unsigned char)clean[i]);
+        w += glyph_adv(fn, clean[i]);
     return w;
 }
 
 void text_put(Font f, int x, int y, unsigned int col, const char *s)
 {
-    char clean[512];
-    const unsigned char *p = (const unsigned char *)clean;
+    unsigned char clean[512];
     GFont *fn = &F[g_face][f];
     int n, i, k = 0;
     float pen = (float)x;
+    unsigned int max_c = face_has_vi(g_face) ? 256u : 128u;
+    int flt = (g_face == FACE_SANS) ? GU_LINEAR : GU_NEAREST;
     GVtx *v;
 
     if (!fn->tex || !s) return;
-    n = text_to_ascii(s, clean, (int)sizeof(clean));
+    n = text_encode_glyphs(s, clean, (int)sizeof(clean));
     if (n <= 0) return;
 
     v = (GVtx *)sceGuGetMemory(2 * n * sizeof(GVtx));
     for (i = 0; i < n; i++) {
-        unsigned int c = p[i];
+        unsigned int c = clean[i];
         int gx, gy;
-        if (c >= 128) c = '?';
+        if (c >= max_c) c = '?';
         gx = (c % PLEX_COLS) * fn->cw;
         gy = (c / PLEX_COLS) * fn->ch;
         v[k].u = (float)gx;          v[k].v = (float)gy;
@@ -278,7 +350,7 @@ void text_put(Font f, int x, int y, unsigned int col, const char *s)
     sceGuTexMode(GU_PSM_8888, 0, 0, 0);
     sceGuTexImage(0, fn->tex->tw, fn->tex->th, fn->tex->tw, fn->tex->data);
     sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-    sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+    sceGuTexFilter(flt, flt);
     sceGuDrawArray(GU_SPRITES,
                    GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
                    2 * n, 0, v);
@@ -287,24 +359,25 @@ void text_put(Font f, int x, int y, unsigned int col, const char *s)
 
 void text_put_scaled(Font f, int x, int y, unsigned int col, const char *s, float scale)
 {
-    char clean[512];
-    const unsigned char *p = (const unsigned char *)clean;
+    unsigned char clean[512];
     GFont *fn = &F[g_face][f];
     int n, i, k = 0;
     float pen = (float)x;
     float dw = fn->cw * scale;
     float dh = fn->ch * scale;
+    unsigned int max_c = face_has_vi(g_face) ? 256u : 128u;
+    int flt = (g_face == FACE_WIN95) ? GU_NEAREST : GU_LINEAR;
     GVtx *v;
 
     if (!fn->tex || !s) return;
-    n = text_to_ascii(s, clean, (int)sizeof(clean));
+    n = text_encode_glyphs(s, clean, (int)sizeof(clean));
     if (n <= 0) return;
 
     v = (GVtx *)sceGuGetMemory(2 * n * sizeof(GVtx));
     for (i = 0; i < n; i++) {
-        unsigned int c = p[i];
+        unsigned int c = clean[i];
         int gx, gy;
-        if (c >= 128) c = '?';
+        if (c >= max_c) c = '?';
         gx = (c % PLEX_COLS) * fn->cw;
         gy = (c / PLEX_COLS) * fn->ch;
         v[k].u = (float)gx;          v[k].v = (float)gy;
@@ -319,7 +392,7 @@ void text_put_scaled(Font f, int x, int y, unsigned int col, const char *s, floa
     sceGuTexMode(GU_PSM_8888, 0, 0, 0);
     sceGuTexImage(0, fn->tex->tw, fn->tex->th, fn->tex->tw, fn->tex->data);
     sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-    sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+    sceGuTexFilter(flt, flt);
     sceGuDrawArray(GU_SPRITES,
                    GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
                    2 * n, 0, v);
@@ -339,24 +412,58 @@ void text_put_right(Font f, int x_right, int y, unsigned int col, const char *s)
 void text_put_clip(Font f, int x, int y, unsigned int col, const char *s, int maxw)
 {
     const GFont *fn = &F[g_face][f];
-    char clean[512];
-    char buf[256];
-    int n, i, w, dotw, keep;
+    unsigned char clean[512];
+    int n, i, k = 0, w, dotw, keep;
+    float pen = (float)x;
+    unsigned int max_c = face_has_vi(g_face) ? 256u : 128u;
+    int flt = (g_face == FACE_SANS) ? GU_LINEAR : GU_NEAREST;
+    GVtx *v;
 
-    if (maxw <= 0 || !s) return;
-    n = text_to_ascii(s, clean, (int)sizeof(clean));
-    if (text_w(f, clean) <= maxw) { text_put(f, x, y, col, clean); return; }
+    if (maxw <= 0 || !s || !fn->tex) return;
+    n = text_encode_glyphs(s, clean, (int)sizeof(clean));
+    if (n <= 0) return;
 
-    dotw = 2 * glyph_adv(fn, '.');
-    w = 0; keep = 0;
-    for (i = 0; i < n && keep < (int)sizeof(buf) - 3; i++) {
-        int a = glyph_adv(fn, (unsigned char)clean[i]);
-        if (w + a > maxw - dotw) break;
-        w += a;
-        buf[keep++] = clean[i];
+    w = 0;
+    for (i = 0; i < n; i++)
+        w += glyph_adv(fn, clean[i]);
+
+    if (w > maxw) {
+        dotw = 2 * glyph_adv(fn, '.');
+        w = 0; keep = 0;
+        for (i = 0; i < n && keep < (int)sizeof(clean) - 3; i++) {
+            int a = glyph_adv(fn, clean[i]);
+            if (w + a > maxw - dotw) break;
+            w += a;
+            keep++;
+        }
+        clean[keep]     = '.';
+        clean[keep + 1] = '.';
+        clean[keep + 2] = '\0';
+        n = keep + 2;
     }
-    buf[keep] = '.';
-    buf[keep + 1] = '.';
-    buf[keep + 2] = '\0';
-    text_put(f, x, y, col, buf);
+
+    v = (GVtx *)sceGuGetMemory(2 * n * sizeof(GVtx));
+    for (i = 0; i < n; i++) {
+        unsigned int c = clean[i];
+        int gx, gy;
+        if (c >= max_c) c = '?';
+        gx = (c % PLEX_COLS) * fn->cw;
+        gy = (c / PLEX_COLS) * fn->ch;
+        v[k].u = (float)gx;          v[k].v = (float)gy;
+        v[k].color = col;            v[k].x = pen;              v[k].y = (float)y;         v[k].z = 0;
+        v[k + 1].u = (float)(gx + fn->cw); v[k + 1].v = (float)(gy + fn->ch);
+        v[k + 1].color = col;        v[k + 1].x = pen + fn->cw; v[k + 1].y = (float)(y + fn->ch); v[k + 1].z = 0;
+        k += 2;
+        pen += (float)glyph_adv(fn, c);
+    }
+
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+    sceGuTexImage(0, fn->tex->tw, fn->tex->th, fn->tex->tw, fn->tex->data);
+    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+    sceGuTexFilter(flt, flt);
+    sceGuDrawArray(GU_SPRITES,
+                   GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
+                   2 * n, 0, v);
+    sceGuDisable(GU_TEXTURE_2D);
 }

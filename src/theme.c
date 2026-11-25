@@ -4,21 +4,21 @@ const Theme THEME_TABLE[THEME_COUNT] = {
 
     {
         .name        = "WHIMSY TULIP",
-        .bg          = RGB(247, 248, 242),
-        .panel       = RGB(235, 238, 226),
-        .ink         = RGB(28, 32, 24),
-        .ink_dim     = RGB(92, 100, 80),
-        .ink_mute    = RGB(144, 152, 126),
-        .rule        = RGB(50, 58, 42),
-        .accent      = RGB(116, 137, 50),
-        .accent_ink  = RGB(247, 248, 242),
-        .sel_fill    = RGB(28, 32, 24),
-        .sel_ink     = RGB(247, 248, 242),
-        .meter_on    = RGB(28, 32, 24),
-        .meter_off   = RGB(212, 217, 200),
-        .grid        = RGBA(60, 80, 30, 20),
-        .cover_ink   = RGB(28, 32, 24),
-        .cover_bg    = RGB(240, 242, 230),
+        .bg          = RGB(236, 239, 243),
+        .panel       = RGB(255, 255, 255),
+        .ink         = RGB(17, 17, 17),
+        .ink_dim     = RGB(110, 114, 122),
+        .ink_mute    = RGB(148, 153, 163),
+        .rule        = RGB(213, 217, 224),
+        .accent      = RGB(17, 17, 17),
+        .accent_ink  = RGB(255, 255, 255),
+        .sel_fill    = RGB(17, 17, 17),
+        .sel_ink     = RGB(255, 255, 255),
+        .meter_on    = RGB(17, 17, 17),
+        .meter_off   = RGB(212, 215, 222),
+        .grid        = RGBA(0, 0, 0, 0),
+        .cover_ink   = RGB(17, 17, 17),
+        .cover_bg    = RGB(236, 239, 243),
         .cover_invert = 0,
     },
 
@@ -148,14 +148,17 @@ const Theme THEME_TABLE[THEME_COUNT] = {
 };
 
 const Theme *g_theme = &THEME_TABLE[ACTIVE_THEME];
+static ThemeId g_theme_id = ACTIVE_THEME;
 
 void theme_set(ThemeId id)
 {
-    if (id >= 0 && id < THEME_COUNT)
+    if (id >= 0 && id < THEME_COUNT) {
+        g_theme_id = id;
         g_theme = &THEME_TABLE[id];
+    }
 }
 
 ThemeId theme_current(void)
 {
-    return (ThemeId)(g_theme - THEME_TABLE);
+    return g_theme_id;
 }

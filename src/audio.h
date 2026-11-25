@@ -35,4 +35,15 @@ int   audio_bands(float *out, int n);
 
 int   audio_last_error(char *out, int n);
 
+/* Track / hardware info getters for UI & JSON Custom Theme Engine */
+const char *audio_codec(void);
+int         audio_sample_rate(void);
+int         audio_bit_depth(void);
+int         audio_bitrate_kbps(void);
+int         audio_channels(void);
+const char *audio_state_str(void);
+int         audio_battery_percent(void);
+int         audio_clock_localtime(int *hour, int *minute, int *second);
+void        audio_clock_str(char *out, int outsz);
+
 #endif

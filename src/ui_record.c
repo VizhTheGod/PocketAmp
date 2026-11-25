@@ -9,6 +9,9 @@
 #include "widgets.h"
 #include "glyphs.h"
 #include "favorites.h"
+#include "image.h"
+#include "theme_json.h"
+#include "config.h"
 
 #define REC_ROW_H    GRID
 #define REC_VISIBLE  8
@@ -75,6 +78,12 @@ void scr_record(void)
 
     if (PRESSED(PSP_CTRL_CIRCLE)) { go_library(); return; }
 
+    if (HELD(PSP_CTRL_LTRIGGER) && HELD(PSP_CTRL_RTRIGGER) && PRESSED(PSP_CTRL_SELECT)) {
+        theme_json_reload();
+        config_save();
+        return;
+    }
+
     if (PRESSED(PSP_CTRL_START) && playback_active()) { goto_nowplaying(); return; }
 
     if (PRESSED(PSP_CTRL_SELECT) && r->track_count > 0) {
@@ -111,8 +120,12 @@ void scr_record(void)
     ui_statusbar("2TUFF.WAV", r->is_playlist ? "PLAYLIST" : "ALBUM");
 
     ui_frame(PAD - 1, CONTENT_TOP - 1, REC_ART + 2, REC_ART + 2);
-    if (g_app.rec_thumb_tex)
-        gfx_blit_nn(g_app.rec_thumb_tex, PAD, CONTENT_TOP, REC_ART, REC_ART, RGB(255, 255, 255));
+    if (g_app.rec_thumb_tex) {
+        if (image_dither())
+            gfx_blit_nn(g_app.rec_thumb_tex, PAD, CONTENT_TOP, REC_ART, REC_ART, RGB(255, 255, 255));
+        else
+            gfx_blit(g_app.rec_thumb_tex, PAD, CONTENT_TOP, REC_ART, REC_ART, RGB(255, 255, 255));
+    }
 
     text_put_clip(F_LG, mx, CONTENT_TOP, TH.ink, r->name, SCR_W - mx - PAD);
     text_put_clip(F_SM, mx, GY(3), TH.accent,

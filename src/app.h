@@ -6,7 +6,7 @@
 #include "theme.h"
 #include "lyrics.h"
 
-#define COVER_TEX (7 * GRID)
+#define COVER_TEX 176
 #define REC_ART   72
 
 typedef enum { SCREEN_LIBRARY = 0, SCREEN_RECORD, SCREEN_NOWPLAYING } Screen;
@@ -34,6 +34,7 @@ typedef struct {
 
     Record   *play_rec;
     Texture  *play_tex;
+    int       play_tex_is_placeholder;
     Screen    np_from;
 
     int       np_index;
@@ -87,6 +88,7 @@ void    libview_set(LibView v);
 Record *lib_current_list(int *count);
 void    update_preview(void);
 Texture *app_load_cover(Record *r, int size);
+Texture *app_load_track_cover(const Track *t, int size);
 void    open_record(int index);
 void    open_record_ptr(Record *r);
 void    go_library(void);

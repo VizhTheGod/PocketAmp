@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "theme.h"
+#include "theme_json.h"
 #include "text.h"
 #include "image.h"
 #include "app.h"
@@ -33,13 +34,29 @@ static int read_kv(const char *buf, const char *key, int *out)
     return 1;
 }
 
+static int read_kv_str(const char *buf, const char *key, char *out, int outsz)
+{
+    const char *p = strstr(buf, key);
+    int i = 0;
+    if (!p || !out || outsz <= 0) return 0;
+    p += strlen(key);
+    while (*p && *p != '\r' && *p != '\n' && i < outsz - 1)
+        out[i++] = *p++;
+    out[i] = '\0';
+    return i > 0;
+}
+
 void config_load(void)
 {
     SceUID fd = sceIoOpen(g_cfg_path, PSP_O_RDONLY, 0777);
-    char buf[128];
+    char buf[256];
+    char ctheme[64];
     int n, v;
 
-    if (fd < 0) return;
+    if (fd < 0) {
+        theme_json_load("vinyl_card", 0);
+        return;
+    }
     n = sceIoRead(fd, buf, sizeof(buf) - 1);
     sceIoClose(fd);
     if (n <= 0) return;
@@ -47,20 +64,24 @@ void config_load(void)
 
     if (read_kv(buf, "theme=", &v) && v >= 0 && v < THEME_COUNT)
         theme_set((ThemeId)v);
-    if (read_kv(buf, "font=", &v) && (v == FACE_PLEX || v == FACE_PIXEL))
+    if (read_kv(buf, "font=", &v) && (v == FACE_PLEX || v == FACE_PIXEL || v == FACE_SANS || v == FACE_WIN95))
         text_set_face((FontFace)v);
     if (read_kv(buf, "cover=", &v))
         image_set_dither(v);
     if (read_kv(buf, "view=", &v) && (v == LIBVIEW_LIST || v == LIBVIEW_SHELF))
         libview_set((LibView)v);
+    if (read_kv_str(buf, "custom_theme=", ctheme, sizeof(ctheme)))
+        theme_json_load(ctheme, 0);
 }
 
 void config_save(void)
 {
-    char buf[64];
-    int len = snprintf(buf, sizeof(buf), "theme=%d\nfont=%d\ncover=%d\nview=%d\n",
+    char buf[160];
+    int len = snprintf(buf, sizeof(buf),
+                       "theme=%d\nfont=%d\ncover=%d\nview=%d\ncustom_theme=%s\n",
                        (int)theme_current(), (int)text_current_face(),
-                       image_dither(), (int)libview_current());
+                       image_dither(), (int)libview_current(),
+                       theme_json_active_folder());
     SceUID fd = sceIoOpen(g_cfg_path,
                           PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
 

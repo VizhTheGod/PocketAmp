@@ -2,7 +2,7 @@
 #define TEXT_H
 
 typedef enum { F_SM = 0, F_LG = 1 } Font;
-typedef enum { FACE_PLEX = 0, FACE_PIXEL = 1 } FontFace;
+typedef enum { FACE_PLEX = 0, FACE_PIXEL = 1, FACE_SANS = 2, FACE_WIN95 = 3 } FontFace;
 
 void text_init(void);
 void text_shutdown(void);

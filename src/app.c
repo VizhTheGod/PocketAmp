@@ -6,9 +6,12 @@
 #include "app.h"
 #include "image.h"
 #include "id3.h"
+#include "flac.h"
+#include "m4a.h"
 #include "audio.h"
 #include "viz.h"
 #include "favorites.h"
+#include "theme_json.h"
 
 App g_app;
 unsigned int g_pressed = 0;
@@ -45,7 +48,13 @@ static Texture *load_embedded_art(const char *path, int size)
 {
     Texture *t = NULL;
     ID3Tag tag;
-    if (id3_read(path, &tag) && tag.has_art && tag.art_len > 0) {
+    int ok = id3_read(path, &tag) && tag.has_art && tag.art_len > 0;
+    if (!ok && flac_is_file(path))
+        ok = flac_read_metadata(path, &tag, NULL) && tag.has_art && tag.art_len > 0;
+    if (!ok && m4a_is_file(path))
+        ok = m4a_read_metadata(path, &tag, NULL) && tag.has_art && tag.art_len > 0;
+
+    if (ok) {
         SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
         if (fd >= 0) {
             unsigned char *b = (unsigned char *)malloc((size_t)tag.art_len);
@@ -61,9 +70,10 @@ static Texture *load_embedded_art(const char *path, int size)
     return t;
 }
 
-static Texture *load_cover_for_record(Record *r, int size)
+static Texture *load_cover_for_record_ex(Record *r, int size, int *is_placeholder)
 {
     Texture *t = NULL;
+    if (is_placeholder) *is_placeholder = 0;
 
     if (r->cover_path[0])
         t = image_load_cover_file(r->cover_path, size);
@@ -71,15 +81,32 @@ static Texture *load_cover_for_record(Record *r, int size)
     if (!t && r->track_count > 0)
         t = load_embedded_art(r->tracks[0].path, size);
 
-    if (!t) t = image_make_placeholder(size, str_hash(r->name));
+    if (!t) {
+        if (is_placeholder) *is_placeholder = 1;
+        t = image_make_placeholder(size, str_hash(r->name));
+    }
     return t;
 }
 
-static Texture *load_cover_for_track(const Track *t, int size)
+static Texture *load_cover_for_record(Record *r, int size)
+{
+    return load_cover_for_record_ex(r, size, NULL);
+}
+
+static Texture *load_cover_for_track_ex(const Track *t, int size, int *is_placeholder)
 {
     Texture *tex = load_embedded_art(t->path, size);
-    if (!tex) tex = image_make_placeholder(size, str_hash(t->path));
+    if (is_placeholder) *is_placeholder = 0;
+    if (!tex) {
+        if (is_placeholder) *is_placeholder = 1;
+        tex = image_make_placeholder(size, str_hash(t->path));
+    }
     return tex;
+}
+
+Texture *app_load_track_cover(const Track *t, int size)
+{
+    return t ? load_cover_for_track_ex(t, size, &g_app.play_tex_is_placeholder) : NULL;
 }
 
 void update_preview(void)
@@ -102,7 +129,7 @@ void update_preview(void)
 
 Texture *app_load_cover(Record *r, int size)
 {
-    return r ? load_cover_for_record(r, size) : NULL;
+    return r ? load_cover_for_record_ex(r, size, &g_app.play_tex_is_placeholder) : NULL;
 }
 
 void open_record_ptr(Record *r)
@@ -237,8 +264,17 @@ void start_play(int index, int go_nowplaying, int animate)
     /* Playlists show each song's own embedded art, so reload the cover per
        track. Albums share one cover, loaded once in play_record(). */
     if (r->is_playlist) {
+        int saved_dith = image_dither();
+        int saved_rad  = image_corner_radius();
+        if (theme_json_is_active()) {
+            image_set_dither(theme_json_np_dither());
+            image_set_corner_radius(theme_json_np_radius());
+        }
         if (g_app.play_tex) { tex_free(g_app.play_tex); g_app.play_tex = NULL; }
-        g_app.play_tex = load_cover_for_track(&r->tracks[index], COVER_TEX);
+        g_app.play_tex = load_cover_for_track_ex(&r->tracks[index], COVER_TEX,
+                                                 &g_app.play_tex_is_placeholder);
+        image_set_corner_radius(saved_rad);
+        image_set_dither(saved_dith);
     }
 
 #if LYRICS_ENABLED
@@ -270,8 +306,17 @@ void play_record(Record *r, int index, int go_nowplaying, int animate)
     g_app.play_rec = r;
 
     if (!r->is_playlist) {
+        int saved_dith = image_dither();
+        int saved_rad  = image_corner_radius();
+        if (theme_json_is_active()) {
+            image_set_dither(theme_json_np_dither());
+            image_set_corner_radius(theme_json_np_radius());
+        }
         if (g_app.play_tex) { tex_free(g_app.play_tex); g_app.play_tex = NULL; }
-        g_app.play_tex = load_cover_for_record(r, COVER_TEX);
+        g_app.play_tex = load_cover_for_record_ex(r, COVER_TEX,
+                                                  &g_app.play_tex_is_placeholder);
+        image_set_corner_radius(saved_rad);
+        image_set_dither(saved_dith);
     }
 
     if (go_nowplaying) g_app.np_from = g_app.screen;

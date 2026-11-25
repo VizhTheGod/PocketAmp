@@ -40,7 +40,7 @@ LDFLAGS="-L$PSPDEV/psp/lib -L$PSPSDK/lib -Wl,-zmax-page-size=128"
 # SDK stub libraries last (matching $(PSPSDK)/lib/build.mak).
 FLAC_LIBS="-lFLAC"
 [ -f "$PSPDEV/psp/lib/libogg.a" ] && FLAC_LIBS="-lFLAC -logg"
-LIBS="$FLAC_LIBS -ljpeg -lpng16 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsputility -lpsppower \
+LIBS="$FLAC_LIBS -ljpeg -lpng16 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsppower \
   -lpspdebug -lpspdisplay -lpspge -lpspctrl -lpspnet -lpspnet_apctl"
 
 echo ">> compiling"
@@ -72,6 +72,10 @@ pack-pbp "build/EBOOT.PBP" \
 
 cp "build/EBOOT.PBP" "EBOOT.PBP"
 cp "build/EBOOT.PBP" "dist/PSP/GAME/$TARGET/EBOOT.PBP"
+if [ -d "themes" ]; then
+    rm -rf "dist/PSP/GAME/$TARGET/themes"
+    cp -R "themes" "dist/PSP/GAME/$TARGET/themes"
+fi
 rm -f "build/${TARGET}_strip.elf"
 
 echo ">> done"
