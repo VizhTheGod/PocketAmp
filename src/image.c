@@ -8,6 +8,7 @@
 
 #include "image.h"
 #include "theme.h"
+#include "wsz.h"
 
 static int g_cover_dither = 0;
 static int g_cover_radius = 0;
@@ -577,6 +578,40 @@ static Texture *image_load_jpeg_rgba_file(const char *path)
     return tex;
 }
 
+static Texture *image_load_bmp_rgba_file(const char *path)
+{
+    FILE *fp;
+    long sz;
+    unsigned char *buf;
+    uint32_t *px;
+    int w = 0, h = 0;
+    Texture *tex = NULL;
+
+    fp = fopen(path, "rb");
+    if (!fp) return NULL;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
+    sz = ftell(fp);
+    if (sz <= 14 || sz > 4 * 1024 * 1024) { fclose(fp); return NULL; }
+    rewind(fp);
+
+    buf = (unsigned char *)malloc((size_t)sz);
+    if (!buf) { fclose(fp); return NULL; }
+    if (fread(buf, 1, (size_t)sz, fp) != (size_t)sz) {
+        free(buf);
+        fclose(fp);
+        return NULL;
+    }
+    fclose(fp);
+
+    px = wsz_decode_image(buf, (size_t)sz, &w, &h);
+    free(buf);
+    if (!px) return NULL;
+
+    tex = rgba_to_texture((const unsigned char *)px, w, h);
+    free(px);
+    return tex;
+}
+
 Texture *image_load_rgba_file(const char *path)
 {
     unsigned char sig[4];
@@ -593,5 +628,259 @@ Texture *image_load_rgba_file(const char *path)
         return image_load_png_rgba_file(path);
     if (n >= 2 && sig[0] == 0xFF && sig[1] == 0xD8)
         return image_load_jpeg_rgba_file(path);
+    if (n >= 2 && sig[0] == 'B' && sig[1] == 'M')
+        return image_load_bmp_rgba_file(path);
     return NULL;
+}
+
+unsigned int image_texture_sig(const Texture *t)
+{
+    unsigned int h = 2166136261u;
+    int x, y;
+    if (!t || !t->data || t->w <= 0 || t->h <= 0) return 0;
+    h ^= (unsigned int)t->w; h *= 16777619u;
+    h ^= (unsigned int)t->h; h *= 16777619u;
+    for (y = 0; y < 4; y++) {
+        int sy = ((y * 2 + 1) * t->h) / 8;
+        const uint32_t *row = t->data + sy * t->tw;
+        for (x = 0; x < 4; x++) {
+            int sx = ((x * 2 + 1) * t->w) / 8;
+            h ^= row[sx];
+            h *= 16777619u;
+        }
+    }
+    return h ? h : 1u;
+}
+
+void image_blur_from_cover(Texture *dst, const Texture *src, unsigned int bg_col)
+{
+    const int bw = 128, bh = 64, rad = 5, ksz = 11;
+    int sw, sh, crop_w, crop_h, ox, oy;
+    int bg_r = (int)(bg_col & 0xFFu);
+    int bg_g = (int)((bg_col >> 8) & 0xFFu);
+    int bg_b = (int)((bg_col >> 16) & 0xFFu);
+    int x, y, pass;
+    uint32_t line[128];
+
+    if (!dst || !dst->data || dst->w != bw || dst->h != bh) return;
+
+    if (!src || !src->data || src->w <= 0 || src->h <= 0) {
+        uint32_t fill = RGBA(bg_r, bg_g, bg_b, 255);
+        for (y = 0; y < bh; y++)
+            for (x = 0; x < bw; x++)
+                dst->data[y * dst->tw + x] = fill;
+        tex_upload(dst);
+        return;
+    }
+
+    sw = src->w;
+    sh = src->h;
+    crop_w = sw;
+    crop_h = (sw * 9) / 16;
+    if (crop_h > sh) {
+        crop_h = sh;
+        crop_w = (sh * 16) / 9;
+    }
+    if (crop_w < 1) crop_w = 1;
+    if (crop_h < 1) crop_h = 1;
+    ox = (sw - crop_w) / 2;
+    oy = (sh - crop_h) / 2;
+
+    /* Step 1: Downsample 16:9 center crop from src into 128x64 buffer */
+    for (y = 0; y < bh; y++) {
+        int sy0 = oy + (y * crop_h) / bh;
+        int sy1 = oy + ((y + 1) * crop_h) / bh;
+        uint32_t *drow = dst->data + y * dst->tw;
+        if (sy1 <= sy0) sy1 = sy0 + 1;
+        if (sy1 > sh)   sy1 = sh;
+        for (x = 0; x < bw; x++) {
+            int sx0 = ox + (x * crop_w) / bw;
+            int sx1 = ox + ((x + 1) * crop_w) / bw;
+            int yy, xx, sr = 0, sg = 0, sb = 0, cnt = 0;
+            if (sx1 <= sx0) sx1 = sx0 + 1;
+            if (sx1 > sw)   sx1 = sw;
+            for (yy = sy0; yy < sy1; yy++) {
+                const uint32_t *srow = src->data + yy * src->tw;
+                for (xx = sx0; xx < sx1; xx++) {
+                    uint32_t px = srow[xx];
+                    int a = (int)((px >> 24) & 0xFFu);
+                    int r = (int)(px & 0xFFu);
+                    int g = (int)((px >> 8) & 0xFFu);
+                    int b = (int)((px >> 16) & 0xFFu);
+                    if (a < 255) {
+                        r = (r * a + bg_r * (255 - a)) / 255;
+                        g = (g * a + bg_g * (255 - a)) / 255;
+                        b = (b * a + bg_b * (255 - a)) / 255;
+                    }
+                    sr += r; sg += g; sb += b;
+                    cnt++;
+                }
+            }
+            if (cnt == 0) cnt = 1;
+            drow[x] = RGBA(sr / cnt, sg / cnt, sb / cnt, 255);
+        }
+    }
+
+    /* Step 2: 3-pass Separable Box Blur (radius r = 5, window = 11) */
+    for (pass = 0; pass < 3; pass++) {
+        /* Horizontal pass */
+        for (y = 0; y < bh; y++) {
+            uint32_t *row = dst->data + y * dst->tw;
+            int sr = 0, sg = 0, sb = 0, k;
+            for (x = 0; x < bw; x++) line[x] = row[x];
+            for (k = -rad; k <= rad; k++) {
+                int idx = k < 0 ? 0 : (k >= bw ? bw - 1 : k);
+                uint32_t p = line[idx];
+                sr += (int)(p & 0xFFu);
+                sg += (int)((p >> 8) & 0xFFu);
+                sb += (int)((p >> 16) & 0xFFu);
+            }
+            for (x = 0; x < bw; x++) {
+                int out_i, in_i;
+                uint32_t p_out, p_in;
+                row[x] = RGBA(sr / ksz, sg / ksz, sb / ksz, 255);
+                out_i = x - rad;
+                if (out_i < 0) out_i = 0;
+                in_i = x + rad + 1;
+                if (in_i >= bw) in_i = bw - 1;
+                p_out = line[out_i];
+                p_in  = line[in_i];
+                sr += (int)(p_in & 0xFFu)         - (int)(p_out & 0xFFu);
+                sg += (int)((p_in >> 8) & 0xFFu)  - (int)((p_out >> 8) & 0xFFu);
+                sb += (int)((p_in >> 16) & 0xFFu) - (int)((p_out >> 16) & 0xFFu);
+            }
+        }
+
+        /* Vertical pass */
+        for (x = 0; x < bw; x++) {
+            int sr = 0, sg = 0, sb = 0, k;
+            for (y = 0; y < bh; y++) line[y] = dst->data[y * dst->tw + x];
+            for (k = -rad; k <= rad; k++) {
+                int idx = k < 0 ? 0 : (k >= bh ? bh - 1 : k);
+                uint32_t p = line[idx];
+                sr += (int)(p & 0xFFu);
+                sg += (int)((p >> 8) & 0xFFu);
+                sb += (int)((p >> 16) & 0xFFu);
+            }
+            for (y = 0; y < bh; y++) {
+                int out_i, in_i;
+                uint32_t p_out, p_in;
+                dst->data[y * dst->tw + x] = RGBA(sr / ksz, sg / ksz, sb / ksz, 255);
+                out_i = y - rad;
+                if (out_i < 0) out_i = 0;
+                in_i = y + rad + 1;
+                if (in_i >= bh) in_i = bh - 1;
+                p_out = line[out_i];
+                p_in  = line[in_i];
+                sr += (int)(p_in & 0xFFu)         - (int)(p_out & 0xFFu);
+                sg += (int)((p_in >> 8) & 0xFFu)  - (int)((p_out >> 8) & 0xFFu);
+                sb += (int)((p_in >> 16) & 0xFFu) - (int)((p_out >> 16) & 0xFFu);
+            }
+        }
+    }
+
+    tex_upload(dst);
+}
+
+unsigned int image_extract_accent_color(const Texture *src, unsigned int bg_col,
+                                        unsigned int fallback_accent)
+{
+    unsigned int bin_r[12] = {0}, bin_g[12] = {0}, bin_b[12] = {0}, bin_w[12] = {0};
+    int gx, gy, best_bin = -1;
+    unsigned int best_w = 0;
+    int r, g, b, max_c, min_c, delta, luma, bg_luma;
+
+    if (!src || !src->data || src->w <= 0 || src->h <= 0)
+        return fallback_accent;
+
+    for (gy = 0; gy < 16; gy++) {
+        int sy = ((gy * 2 + 1) * src->h) / 32;
+        const uint32_t *row = src->data + sy * src->tw;
+        for (gx = 0; gx < 16; gx++) {
+            int sx = ((gx * 2 + 1) * src->w) / 32;
+            uint32_t px = row[sx];
+            int a = (int)((px >> 24) & 0xFFu);
+            int pr = (int)(px & 0xFFu);
+            int pg = (int)((px >> 8) & 0xFFu);
+            int pb = (int)((px >> 16) & 0xFFu);
+            int mx, mn, dl, sat, hue60, bin;
+            unsigned int w;
+
+            if (a < 128) continue;
+            mx = pr > pg ? (pr > pb ? pr : pb) : (pg > pb ? pg : pb);
+            mn = pr < pg ? (pr < pb ? pr : pb) : (pg < pb ? pg : pb);
+            dl = mx - mn;
+            if (mx < 36 || mn > 228 || dl < 22) continue;
+
+            sat = (dl * 255) / (mx > 0 ? mx : 1);
+            if (sat < 35) continue;
+
+            if (mx == pr)      hue60 = (60 * (pg - pb)) / dl;
+            else if (mx == pg) hue60 = 120 + (60 * (pb - pr)) / dl;
+            else               hue60 = 240 + (60 * (pr - pg)) / dl;
+            if (hue60 < 0) hue60 += 360;
+            bin = (hue60 / 30) % 12;
+
+            w = (unsigned int)(sat + dl);
+            bin_r[bin] += (unsigned int)pr * w;
+            bin_g[bin] += (unsigned int)pg * w;
+            bin_b[bin] += (unsigned int)pb * w;
+            bin_w[bin] += w;
+        }
+    }
+
+    for (gx = 0; gx < 12; gx++) {
+        if (bin_w[gx] > best_w) {
+            best_w   = bin_w[gx];
+            best_bin = gx;
+        }
+    }
+
+    if (best_bin < 0 || best_w == 0)
+        return fallback_accent;
+
+    r = (int)(bin_r[best_bin] / best_w);
+    g = (int)(bin_g[best_bin] / best_w);
+    b = (int)(bin_b[best_bin] / best_w);
+
+    /* Boost saturation slightly so the extracted color pops as a UI accent */
+    luma = (r * 77 + g * 150 + b * 29) >> 8;
+    r = clamp_u8(luma + (((r - luma) * 320) >> 8));
+    g = clamp_u8(luma + (((g - luma) * 320) >> 8));
+    b = clamp_u8(luma + (((b - luma) * 320) >> 8));
+
+    max_c = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    min_c = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    delta = max_c - min_c;
+    (void)delta;
+
+    /* Ensure strong luminance contrast against the active background TH.bg */
+    bg_luma = (((int)(bg_col & 0xFFu) * 77) +
+               ((int)((bg_col >> 8) & 0xFFu) * 150) +
+               ((int)((bg_col >> 16) & 0xFFu) * 29)) >> 8;
+    luma = (r * 77 + g * 150 + b * 29) >> 8;
+
+    if (bg_luma < 128) {
+        int min_luma = bg_luma + 85;
+        if (min_luma < 135) min_luma = 135;
+        if (min_luma > 215) min_luma = 215;
+        if (luma < min_luma) {
+            int boost = min_luma - luma;
+            r = clamp_u8(r + boost);
+            g = clamp_u8(g + boost);
+            b = clamp_u8(b + boost);
+        }
+    } else {
+        int max_luma = bg_luma - 85;
+        if (max_luma > 130) max_luma = 130;
+        if (max_luma < 45)  max_luma = 45;
+        if (luma > max_luma) {
+            int drop = luma - max_luma;
+            r = clamp_u8(r - drop);
+            g = clamp_u8(g - drop);
+            b = clamp_u8(b - drop);
+        }
+    }
+
+    return RGB(r, g, b);
 }

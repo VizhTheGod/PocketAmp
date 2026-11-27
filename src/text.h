@@ -1,14 +1,21 @@
 #ifndef TEXT_H
 #define TEXT_H
 
-typedef enum { F_SM = 0, F_LG = 1 } Font;
-typedef enum { FACE_PLEX = 0, FACE_PIXEL = 1, FACE_SANS = 2, FACE_WIN95 = 3 } FontFace;
+typedef enum { F_SM = 0, F_LG = 1, F_MD = 2 } Font;
+typedef enum {
+    FACE_PLEX  = 0,
+    FACE_PIXEL = 1,
+    FACE_SANS  = 2,
+    FACE_WIN95 = 3,
+    FACE_GRAMO = 4
+} FontFace;
 
 void text_init(void);
 void text_shutdown(void);
 
 void     text_set_face(FontFace face);
 FontFace text_current_face(void);
+void     text_set_force_win95(int on);
 
 /* Decodes a UTF-8 string (including Vietnamese NFC precomposed characters and
  * macOS NFD combining diacritics) into a clean printable ASCII string for UI

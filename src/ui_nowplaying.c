@@ -164,6 +164,84 @@ static void corner(int x, int y, int dx, int dy, unsigned int col)
     gfx_quad((float)x, (float)y, 2, (float)(dy * 12), col);
 }
 
+static void draw_queue_overlay(const Record *r)
+{
+    const int ow = 360, oh = 204;
+    const int ox = (SCR_W - ow) / 2;
+    const int oy = (SCR_H - oh) / 2;
+    const int hdr_h = 24;
+    const int rows = 8;
+    const int row_h = (oh - hdr_h - 8) / rows;
+    int sel, top, i;
+    char hdr[32];
+
+    if (!r || r->track_count <= 0) return;
+
+    sel = g_app.np_queue_sel;
+    if (sel < 0) sel = 0;
+    if (sel >= r->track_count) sel = r->track_count - 1;
+
+    top = 0;
+    if (r->track_count > rows) {
+        top = sel - rows / 2;
+        if (top < 0) top = 0;
+        if (top + rows > r->track_count)
+            top = r->track_count - rows;
+    }
+
+    gfx_quad(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, 145));
+    gfx_quad((float)ox, (float)oy, (float)ow, (float)oh, TH.panel);
+    gfx_rect_outline((float)ox, (float)oy, (float)ow, (float)oh, 1.0f, TH.rule);
+    gfx_quad((float)ox, (float)oy, 3.0f, (float)oh, TH.accent);
+
+    snprintf(hdr, sizeof(hdr), "TRACKS (%d/%d)", sel + 1, r->track_count);
+    text_put(F_SM, ox + 12, oy + 4, TH.ink, hdr);
+    text_put_right(F_SM, ox + ow - 10, oy + 4, TH.ink_dim, "X PLAY  O CLOSE");
+    ui_rule(ox + 6, oy + hdr_h, ow - 12);
+
+    gfx_clip(ox + 4, oy + hdr_h + 2, ow - 8, oh - hdr_h - 6);
+    for (i = 0; i < rows; i++) {
+        int idx = top + i;
+        int ry = oy + hdr_h + 4 + i * row_h;
+        int is_sel = (idx == sel);
+        int is_play = (idx == g_app.np_index);
+        const Track *tk;
+        char nbuf[10], dbuf[12];
+        unsigned int col, dcol;
+        int fav, tx = ox + 36, dx_r = ox + ow - 26, tmax;
+
+        if (idx >= r->track_count) break;
+        tk = &r->tracks[idx];
+
+        if (is_sel) {
+            gfx_quad((float)(ox + 6), (float)ry, (float)(ow - 12), (float)(row_h - 1), TH.sel_fill);
+            col  = TH.sel_ink;
+            dcol = TH.sel_ink;
+        } else {
+            col  = is_play ? TH.accent : TH.ink;
+            dcol = is_play ? TH.accent : TH.ink_dim;
+        }
+
+        if (is_play)
+            text_put(F_SM, ox + 12, ry + 1, col, ">");
+        else {
+            snprintf(nbuf, sizeof(nbuf), "%02d", tk->track_no > 0 ? tk->track_no : idx + 1);
+            text_put(F_SM, ox + 12, ry + 1, dcol, nbuf);
+        }
+
+        tmax = dx_r - 44 - tx;
+        if (tmax > 16)
+            text_put_clip(F_SM, tx, ry + 1, col, tk->title[0] ? tk->title : "Unknown", tmax);
+
+        fmt_time(dbuf, sizeof(dbuf), tk->duration_sec);
+        text_put_right(F_SM, dx_r, ry + 1, dcol, dbuf);
+
+        fav = favorites_contains(tk->path);
+        ui_star(ox + ow - 20, ry + 3, 11, fav ? (is_sel ? TH.sel_ink : TH.accent) : TH.ink_mute);
+    }
+    gfx_clip_reset();
+}
+
 void scr_nowplaying(void)
 {
     Record *r = g_app.play_rec;
@@ -189,7 +267,38 @@ void scr_nowplaying(void)
     can_scrub = (total_ms > 0) &&
                 (st == AUDIO_PLAYING || st == AUDIO_PAUSED);
 
-    if (PRESSED(PSP_CTRL_CIRCLE)) { scrub_end(); g_app.screen = g_app.np_from; return; }
+    if (g_app.np_queue_open) {
+        if (g_app.np_queue_sel < 0) g_app.np_queue_sel = 0;
+        if (g_app.np_queue_sel >= r->track_count) g_app.np_queue_sel = r->track_count - 1;
+
+        if (PRESSED(PSP_CTRL_CIRCLE)) {
+            g_app.np_queue_open = 0;
+        }
+        if (PRESSED(PSP_CTRL_UP) && g_app.np_queue_sel > 0)
+            g_app.np_queue_sel--;
+        if (PRESSED(PSP_CTRL_DOWN) && g_app.np_queue_sel < r->track_count - 1)
+            g_app.np_queue_sel++;
+        if (PRESSED(PSP_CTRL_LEFT)) {
+            g_app.np_queue_sel -= 5;
+            if (g_app.np_queue_sel < 0) g_app.np_queue_sel = 0;
+        }
+        if (PRESSED(PSP_CTRL_RIGHT)) {
+            g_app.np_queue_sel += 5;
+            if (g_app.np_queue_sel >= r->track_count) g_app.np_queue_sel = r->track_count - 1;
+        }
+        if (PRESSED(PSP_CTRL_CROSS))
+            start_play(g_app.np_queue_sel, 1, 0);
+    } else {
+        if (PRESSED(PSP_CTRL_CIRCLE)) { scrub_end(); g_app.screen = g_app.np_from; return; }
+
+        if (PRESSED(PSP_CTRL_CROSS)) {
+            if (g_app.scrub_dir != 0) scrub_end();
+            else                      audio_toggle_pause();
+        }
+
+        if (can_scrub && PRESSED(PSP_CTRL_RIGHT)) scrub_begin(+1);
+        if (can_scrub && PRESSED(PSP_CTRL_LEFT))  scrub_begin(-1);
+    }
 
     if (HELD(PSP_CTRL_LTRIGGER) && HELD(PSP_CTRL_RTRIGGER) && PRESSED(PSP_CTRL_SELECT)) {
         theme_json_reload();
@@ -203,39 +312,61 @@ void scr_nowplaying(void)
         r = g_app.play_rec;
         if (g_app.np_index >= r->track_count) g_app.np_index = r->track_count - 1;
         if (g_app.np_index < 0) g_app.np_index = 0;
+        if (g_app.np_queue_sel >= r->track_count) g_app.np_queue_sel = r->track_count - 1;
+        if (g_app.np_queue_sel < 0) g_app.np_queue_sel = 0;
     }
 
-    if (PRESSED(PSP_CTRL_CROSS)) {
-        if (g_app.scrub_dir != 0) scrub_end();
-        else                      audio_toggle_pause();
-    }
     if (PRESSED(PSP_CTRL_START))  { scrub_end(); audio_toggle_pause(); }
+
+    if (PRESSED(PSP_CTRL_TRIANGLE)) {
+        if (g_app.np_view == NP_VIEW_COVER) {
 #if LYRICS_ENABLED
-
-    if (PRESSED(PSP_CTRL_TRIANGLE))
-        g_app.np_view = (g_app.np_view == NP_VIEW_LYRICS) ? NP_VIEW_COVER
-                                                          : NP_VIEW_LYRICS;
+            g_app.np_view = NP_VIEW_LYRICS;
+#elif VIZ_ENABLED
+            g_app.np_view = NP_VIEW_VIZ;
 #endif
+        } else if (g_app.np_view == NP_VIEW_LYRICS) {
 #if VIZ_ENABLED
-
-    if (PRESSED(PSP_CTRL_SQUARE)) {
-        if (g_app.np_view != NP_VIEW_VIZ) {
-            g_app.np_view   = NP_VIEW_VIZ;
-            g_app.viz_style = 0;
-        } else if (g_app.viz_style + 1 < VIZ_STYLE_COUNT) {
-            g_app.viz_style++;
+            g_app.np_view = NP_VIEW_VIZ;
+#else
+            g_app.np_view = NP_VIEW_COVER;
+#endif
         } else {
             g_app.np_view = NP_VIEW_COVER;
         }
     }
-#endif
 
-    if (PRESSED(PSP_CTRL_LTRIGGER)) {
-        int can_prev = g_app.shuffle ? (r->track_count > 1) : (g_app.np_index > 0);
+    if ((HELD(PSP_CTRL_LTRIGGER) && PRESSED(PSP_CTRL_SQUARE)) ||
+        (HELD(PSP_CTRL_SQUARE)   && PRESSED(PSP_CTRL_LTRIGGER))) {
+        g_app.shuffle = !g_app.shuffle;
+        g_pressed &= ~(PSP_CTRL_SQUARE | PSP_CTRL_LTRIGGER);
+        theme_json_set_toast(g_app.shuffle ? "SHUFFLE: ON" : "SHUFFLE: OFF", 0);
+    }
+
+    if ((HELD(PSP_CTRL_RTRIGGER) && PRESSED(PSP_CTRL_SQUARE)) ||
+        (HELD(PSP_CTRL_SQUARE)   && PRESSED(PSP_CTRL_RTRIGGER))) {
+        g_app.repeat_mode = (g_app.repeat_mode + 1) % 3;
+        g_pressed &= ~(PSP_CTRL_SQUARE | PSP_CTRL_RTRIGGER);
+        config_save();
+        theme_json_set_toast(g_app.repeat_mode == REPEAT_ONE ? "REPEAT: ONE" :
+                             g_app.repeat_mode == REPEAT_ALL ? "REPEAT: ALL" :
+                                                               "REPEAT: OFF", 0);
+    }
+
+    if (PRESSED(PSP_CTRL_SQUARE) && !HELD(PSP_CTRL_LTRIGGER) && !HELD(PSP_CTRL_RTRIGGER)) {
+        g_app.np_queue_open = !g_app.np_queue_open;
+        if (g_app.np_queue_open) {
+            g_app.np_queue_sel = g_app.np_index;
+            scrub_end();
+        }
+    }
+
+    if (PRESSED(PSP_CTRL_LTRIGGER) && !HELD(PSP_CTRL_SQUARE)) {
+        int can_prev = g_app.shuffle ? (r->track_count > 1)
+                     : (g_app.np_index > 0 || (g_app.repeat_mode == REPEAT_ALL && r->track_count > 1));
         if (can_prev && g_app.l_replay_t > 0.0f &&
             (g_app.time - g_app.l_replay_t) <= L_DOUBLE_S) {
-            start_play(g_app.shuffle ? prev_track_index(g_app.np_index)
-                                     : g_app.np_index - 1, 1, 0);
+            start_play(prev_track_index(g_app.np_index), 1, 0);
             g_app.l_replay_t = 0.0f;
         } else {
             start_play(g_app.np_index, 1, 0);
@@ -243,15 +374,18 @@ void scr_nowplaying(void)
         }
     }
 
-    if (PRESSED(PSP_CTRL_RTRIGGER)) {
+    if (PRESSED(PSP_CTRL_RTRIGGER) && !HELD(PSP_CTRL_SQUARE)) {
         if (g_app.shuffle && r->track_count > 1)
             start_play(next_track_index(g_app.np_index), 1, 0);
         else if (g_app.np_index < r->track_count - 1)
             start_play(g_app.np_index + 1, 1, 0);
+        else if (g_app.repeat_mode != REPEAT_OFF && r->track_count > 0)
+            start_play(0, 1, 0);
     }
 
-    if (can_scrub && PRESSED(PSP_CTRL_RIGHT)) scrub_begin(+1);
-    if (can_scrub && PRESSED(PSP_CTRL_LEFT))  scrub_begin(-1);
+    if (can_scrub && !g_app.np_queue_open) {
+        /* LEFT / RIGHT handled above when queue is closed */
+    }
 
     if (g_app.scrub_dir != 0) {
         g_app.scrub_ms += (float)g_app.scrub_dir * SKIM_RATE * 1000.0f * dt;
@@ -297,6 +431,8 @@ void scr_nowplaying(void)
 
     if (theme_json_has_nowplaying()) {
         theme_json_render_nowplaying(dt);
+        if (g_app.np_queue_open && !theme_json_has_track_list())
+            draw_queue_overlay(r);
         return;
     }
 
@@ -316,6 +452,11 @@ void scr_nowplaying(void)
 
     snprintf(buf, sizeof(buf), "TRK %02d/%02d", g_app.np_index + 1, r->track_count);
     text_put(F_SM, PAD, CONTENT_TOP, TH.ink_dim, buf);
+    if (g_app.repeat_mode != REPEAT_OFF) {
+        int rx = PAD + text_w(F_SM, buf) + 10;
+        text_put(F_SM, rx, CONTENT_TOP, TH.accent,
+                 g_app.repeat_mode == REPEAT_ONE ? "REP 1" : "REP");
+    }
     text_put_right(F_SM, SCR_W - PAD, CONTENT_TOP, status_col, status);
     ui_rule(0, GY(2), SCR_W);
 
@@ -397,4 +538,7 @@ void scr_nowplaying(void)
 
     ui_meter(F_SM, PAD, y0 + 54, (SCR_W - 2 * PAD) / font_cw(F_SM),
              disp_prog, TH.accent, TH.meter_off);
+
+    if (g_app.np_queue_open)
+        draw_queue_overlay(r);
 }

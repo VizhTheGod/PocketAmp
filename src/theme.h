@@ -36,10 +36,30 @@ typedef enum {
 
 #define ACTIVE_THEME THEME_PAPER
 
+typedef enum {
+    ACCENT_DEFAULT        = 0,
+    ACCENT_AUTO_COVER     = 1,
+    ACCENT_CYBER_CYAN     = 2,
+    ACCENT_WINAMP_GREEN   = 3,
+    ACCENT_AMBER_GOLD     = 4,
+    ACCENT_SAKURA_PINK    = 5,
+    ACCENT_CRIMSON_RED    = 6,
+    ACCENT_WALKMAN_ORANGE = 7,
+    ACCENT_ROYAL_PURPLE   = 8,
+    ACCENT_MODE_COUNT     = 9
+} AccentMode;
+
 extern const Theme  THEME_TABLE[THEME_COUNT];
 extern const Theme *g_theme;
-void    theme_set(ThemeId id);
-ThemeId theme_current(void);
+void        theme_set(ThemeId id);
+ThemeId     theme_current(void);
+
+void        theme_set_accent_mode(AccentMode m);
+AccentMode  theme_accent_mode(void);
+void        theme_cycle_accent_mode(int dir);
+const char *theme_accent_name(void);
+void        theme_apply_override(const Theme *base_theme,
+                                 unsigned int auto_cover_col, int has_auto_col);
 
 #define TH (*g_theme)
 

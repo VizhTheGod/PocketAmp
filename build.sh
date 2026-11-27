@@ -34,13 +34,13 @@ cd "$ROOT"
 mkdir -p build "dist/PSP/GAME/$TARGET"
 
 CFLAGS="-G0 -O2 -Wall -Wno-format-truncation -fno-strict-aliasing -D_PSP_FW_VERSION=600 \
-  -I$ROOT/src -I$PSPDEV/psp/include -I$PSPSDK/include"
+  -I$ROOT/src -I$PSPDEV/psp/include -I$PSPDEV/psp/include/freetype2 -I$PSPSDK/include"
 LDFLAGS="-L$PSPDEV/psp/lib -L$PSPSDK/lib -Wl,-zmax-page-size=128"
 # Order matters for psp-fixup-imports: our app/portlibs first, the standard
 # SDK stub libraries last (matching $(PSPSDK)/lib/build.mak).
 FLAC_LIBS="-lFLAC"
 [ -f "$PSPDEV/psp/lib/libogg.a" ] && FLAC_LIBS="-lFLAC -logg"
-LIBS="$FLAC_LIBS -ljpeg -lpng16 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsppower \
+LIBS="$FLAC_LIBS -ljpeg -lpng16 -lfreetype -lbz2 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsppower \
   -lpspdebug -lpspdisplay -lpspge -lpspctrl -lpspnet -lpspnet_apctl"
 
 echo ">> compiling"
@@ -75,6 +75,14 @@ cp "build/EBOOT.PBP" "dist/PSP/GAME/$TARGET/EBOOT.PBP"
 if [ -d "themes" ]; then
     rm -rf "dist/PSP/GAME/$TARGET/themes"
     cp -R "themes" "dist/PSP/GAME/$TARGET/themes"
+fi
+if [ -d "wallpapers" ]; then
+    rm -rf "dist/PSP/GAME/$TARGET/wallpapers"
+    cp -R "wallpapers" "dist/PSP/GAME/$TARGET/wallpapers"
+fi
+if [ -f "assets/fallback.ttf" ]; then
+    mkdir -p "dist/PSP/GAME/$TARGET/assets"
+    cp "assets/fallback.ttf" "dist/PSP/GAME/$TARGET/assets/fallback.ttf"
 fi
 rm -f "build/${TARGET}_strip.elf"
 

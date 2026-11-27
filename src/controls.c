@@ -126,7 +126,7 @@ static float ease01(float a)
 
 void controls_draw(float anim)
 {
-    static const struct { const char *action; PspButton b[2]; int n; } rows[] = {
+    static const struct { const char *action; PspButton b[3]; int n; } rows[] = {
         { "BROWSE",           { BTN_DPAD_UP,   BTN_DPAD_DOWN  }, 2 },
         { "PAGE / SKIM",      { BTN_DPAD_LEFT, BTN_DPAD_RIGHT }, 2 },
         { "OPEN / PLAY",      { BTN_CROSS                     }, 1 },
@@ -136,12 +136,12 @@ void controls_draw(float anim)
         { "REPLAY / NEXT",    { BTN_L,         BTN_R          }, 2 },
         { "PREV (DBL-TAP)",   { BTN_L                         }, 1 },
         { "SHUFFLE",          { BTN_L,         BTN_SQUARE     }, 2 },
-#if LYRICS_ENABLED
-        { "LYRICS",           { BTN_TRIANGLE                  }, 1 },
+        { "REPEAT",           { BTN_R,         BTN_SQUARE     }, 2 },
+        { "SOUND EQ / NOTE",  { BTN_L,         BTN_R, BTN_TRIANGLE }, 3 },
+#if LYRICS_ENABLED || VIZ_ENABLED
+        { "LYRICS / VIZ",     { BTN_TRIANGLE                  }, 1 },
 #endif
-#if VIZ_ENABLED
-        { "VISUALIZERS",      { BTN_SQUARE                    }, 1 },
-#endif
+        { "TRACK QUEUE",      { BTN_SQUARE                    }, 1 },
         { "CONTROLS",         { BTN_SELECT                    }, 1 },
         { "PLAY / PAUSE",     { BTN_START                     }, 1 },
     };
@@ -149,8 +149,8 @@ void controls_draw(float anim)
     float e  = ease01(anim);
     int   px = SCR_W - (int)(CTRL_W * e);
     int   ix = px + 14;
-    int   actx = ix + 70;
-    int   y0 = 50, pitch = 17, s = 16;
+    int   actx = ix + 74;
+    int   y0 = 44, pitch = 15, s = 14;
     int   i, j;
 
     gfx_quad(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (unsigned int)(120.0f * e)));
@@ -159,14 +159,14 @@ void controls_draw(float anim)
     gfx_quad((float)px, 0, 3, SCR_H, TH.accent);
 
     text_put(F_LG, ix, 12, TH.ink, "CONTROLS");
-    ui_rule(px + 10, 48, CTRL_W - 20);
+    ui_rule(px + 10, 42, CTRL_W - 20);
 
     for (i = 0; i < n; i++) {
         int ry = y0 + i * pitch;
         int rx = ix;
         for (j = 0; j < rows[i].n; j++) {
             rx += psp_btn(rows[i].b[j], rx, ry, s);
-            if (j < rows[i].n - 1) rx += 5;
+            if (j < rows[i].n - 1) rx += 4;
         }
         text_put(F_SM, actx, ry, TH.ink, rows[i].action);
     }

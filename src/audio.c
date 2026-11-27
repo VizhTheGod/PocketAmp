@@ -10,6 +10,7 @@
 #include <malloc.h>
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 
 #include "audio.h"
 #include "flac.h"
@@ -140,6 +141,282 @@ static void publish_bands(const float *band)
         p += ((band[k] > p) ? 0.55f : 0.14f) * (band[k] - p);
         g_band_q[k] = (int)(p * 4096.0f);
     }
+}
+
+/* -------------------------------------------------------------------------
+ * 3-Band 32-bit Hardware Float Biquad IIR Equalizer (PSP Allegrex FPU)
+ *   Band 0: Low-shelf  @   80 Hz (Bass)
+ *   Band 1: Peaking EQ @ 1000 Hz, Q = 0.8f (Mid / Vocal)
+ *   Band 2: High-shelf @ 8000 Hz (Treble)
+ * ------------------------------------------------------------------------- */
+
+typedef struct {
+    float b0, b1, b2;
+    float a1, a2;
+} BiquadCoeff;
+
+typedef struct {
+    float x1, x2;
+    float y1, y2;
+} BiquadState;
+
+typedef struct {
+    const char *name;
+    float       bass_db;
+    float       mid_db;
+    float       treble_db;
+    float       preamp_db;
+    float       stereo_side;
+    int         soft_limit;
+} EqPresetDef;
+
+static const EqPresetDef EQ_PRESETS[EQ_COUNT] = {
+    /* 0: OFF       */ { "OFF",       0.0f,  0.0f, 0.0f,  0.0f, 1.00f, 0 },
+    /* 1: HEAVY     */ { "HEAVY",     6.0f, -1.5f, 3.5f, -4.0f, 1.00f, 0 },
+    /* 2: POP       */ { "POP",       2.5f,  3.0f, 2.5f, -2.5f, 1.00f, 0 },
+    /* 3: JAZZ      */ { "JAZZ",      3.0f,  1.5f, 2.0f, -2.5f, 1.00f, 0 },
+    /* 4: UNIQUE    */ { "UNIQUE",    4.0f, -1.0f, 4.0f, -3.5f, 1.25f, 0 },
+    /* 5: MEGA BASS */ { "MEGA BASS", 8.0f, -1.0f, 1.5f, -5.0f, 1.00f, 1 }
+};
+
+static volatile int g_eq_preset      = EQ_OFF;
+static int          g_eq_active_pres = -1;
+static int          g_eq_active_rate = 0;
+static float        g_eq_preamp      = 1.0f;
+static BiquadCoeff  g_eq_coeff[3];
+static BiquadState  g_eq_state[2][3]; /* [channel L/R][band 0..2] */
+
+static void eq_reset_state(void)
+{
+    memset(g_eq_state, 0, sizeof(g_eq_state));
+}
+
+static void biquad_calc_lowshelf(BiquadCoeff *c, float freq, int rate, float db_gain)
+{
+    float A     = powf(10.0f, db_gain / 40.0f);
+    float w0    = 2.0f * 3.14159265f * freq / (float)rate;
+    float cosw  = cosf(w0);
+    float sinw  = sinf(w0);
+    float alpha = sinw * 0.5f * 1.41421356f; /* S = 1.0f -> Q = 1/sqrt(2) */
+    float sqA2a = 2.0f * sqrtf(A) * alpha;
+    float a0    = (A + 1.0f) + (A - 1.0f) * cosw + sqA2a;
+    float inv   = 1.0f / a0;
+
+    c->b0 = (A * ((A + 1.0f) - (A - 1.0f) * cosw + sqA2a)) * inv;
+    c->b1 = (2.0f * A * ((A - 1.0f) - (A + 1.0f) * cosw)) * inv;
+    c->b2 = (A * ((A + 1.0f) - (A - 1.0f) * cosw - sqA2a)) * inv;
+    c->a1 = (-2.0f * ((A - 1.0f) + (A + 1.0f) * cosw)) * inv;
+    c->a2 = ((A + 1.0f) + (A - 1.0f) * cosw - sqA2a) * inv;
+}
+
+static void biquad_calc_peaking(BiquadCoeff *c, float freq, int rate, float Q, float db_gain)
+{
+    float A     = powf(10.0f, db_gain / 40.0f);
+    float w0    = 2.0f * 3.14159265f * freq / (float)rate;
+    float cosw  = cosf(w0);
+    float sinw  = sinf(w0);
+    float alpha = sinw / (2.0f * Q);
+    float a0    = 1.0f + alpha / A;
+    float inv   = 1.0f / a0;
+
+    c->b0 = (1.0f + alpha * A) * inv;
+    c->b1 = (-2.0f * cosw) * inv;
+    c->b2 = (1.0f - alpha * A) * inv;
+    c->a1 = (-2.0f * cosw) * inv;
+    c->a2 = (1.0f - alpha / A) * inv;
+}
+
+static void biquad_calc_highshelf(BiquadCoeff *c, float freq, int rate, float db_gain)
+{
+    float A     = powf(10.0f, db_gain / 40.0f);
+    float w0    = 2.0f * 3.14159265f * freq / (float)rate;
+    float cosw  = cosf(w0);
+    float sinw  = sinf(w0);
+    float alpha = sinw * 0.5f * 1.41421356f;
+    float sqA2a = 2.0f * sqrtf(A) * alpha;
+    float a0    = (A + 1.0f) - (A - 1.0f) * cosw + sqA2a;
+    float inv   = 1.0f / a0;
+
+    c->b0 = (A * ((A + 1.0f) + (A - 1.0f) * cosw + sqA2a)) * inv;
+    c->b1 = (-2.0f * A * ((A - 1.0f) + (A + 1.0f) * cosw)) * inv;
+    c->b2 = (A * ((A + 1.0f) + (A - 1.0f) * cosw - sqA2a)) * inv;
+    c->a1 = (2.0f * ((A - 1.0f) - (A + 1.0f) * cosw)) * inv;
+    c->a2 = ((A + 1.0f) - (A - 1.0f) * cosw - sqA2a) * inv;
+}
+
+static void eq_update_coeffs(int preset, int rate)
+{
+    const EqPresetDef *p;
+    float treble_fc;
+
+    if (rate <= 0) rate = 44100;
+    if (preset < 0 || preset >= EQ_COUNT) preset = EQ_OFF;
+
+    p = &EQ_PRESETS[preset];
+    g_eq_preamp = powf(10.0f, p->preamp_db / 20.0f);
+
+    /* Keep high-shelf cutoff safely below Nyquist for low sample rates */
+    treble_fc = 8000.0f;
+    if (treble_fc > (float)rate * 0.42f)
+        treble_fc = (float)rate * 0.42f;
+
+    biquad_calc_lowshelf (&g_eq_coeff[0],   80.0f, rate,        p->bass_db);
+    biquad_calc_peaking  (&g_eq_coeff[1], 1000.0f, rate, 0.8f,  p->mid_db);
+    biquad_calc_highshelf(&g_eq_coeff[2], treble_fc, rate,      p->treble_db);
+
+    g_eq_active_pres = preset;
+    g_eq_active_rate = rate;
+}
+
+static inline float eq_soft_limit_sample(float x)
+{
+    /* Soft-knee limiter above +/-26000.0f approaching +/-32767.0f asymptotically */
+    const float thresh = 26000.0f;
+    const float knee   = 6767.0f;
+    if (x > thresh) {
+        float ex = x - thresh;
+        x = thresh + (ex * knee) / (ex + knee);
+    } else if (x < -thresh) {
+        float ex = -x - thresh;
+        x = -thresh - (ex * knee) / (ex + knee);
+    }
+    return x;
+}
+
+static void apply_eq_pcm(short *buf, int frames, int rate)
+{
+    int preset = g_eq_preset;
+    const EqPresetDef *pdef;
+    BiquadCoeff c0, c1, c2;
+    BiquadState sL0, sL1, sL2, sR0, sR1, sR2;
+    float preamp, side_gain;
+    int do_widen, do_limit, i;
+
+    if (!buf || frames <= 0) return;
+    if (preset <= EQ_OFF || preset >= EQ_COUNT) return;
+
+    if (rate <= 0) rate = 44100;
+    if (preset != g_eq_active_pres || rate != g_eq_active_rate)
+        eq_update_coeffs(preset, rate);
+
+    pdef      = &EQ_PRESETS[preset];
+    preamp    = g_eq_preamp;
+    side_gain = pdef->stereo_side;
+    do_widen  = (side_gain > 1.01f);
+    do_limit  = pdef->soft_limit;
+
+    c0 = g_eq_coeff[0];
+    c1 = g_eq_coeff[1];
+    c2 = g_eq_coeff[2];
+
+    sL0 = g_eq_state[0][0]; sL1 = g_eq_state[0][1]; sL2 = g_eq_state[0][2];
+    sR0 = g_eq_state[1][0]; sR1 = g_eq_state[1][1]; sR2 = g_eq_state[1][2];
+
+    for (i = 0; i < frames; i++) {
+        float xL = (float)buf[2 * i]     * preamp;
+        float xR = (float)buf[2 * i + 1] * preamp;
+        float yL, yR;
+        int   outL, outR;
+
+        /* Band 0: Low-shelf (80 Hz) */
+        yL = c0.b0 * xL + c0.b1 * sL0.x1 + c0.b2 * sL0.x2 - c0.a1 * sL0.y1 - c0.a2 * sL0.y2;
+        sL0.x2 = sL0.x1; sL0.x1 = xL; sL0.y2 = sL0.y1; sL0.y1 = yL;
+        xL = yL;
+
+        yR = c0.b0 * xR + c0.b1 * sR0.x1 + c0.b2 * sR0.x2 - c0.a1 * sR0.y1 - c0.a2 * sR0.y2;
+        sR0.x2 = sR0.x1; sR0.x1 = xR; sR0.y2 = sR0.y1; sR0.y1 = yR;
+        xR = yR;
+
+        /* Band 1: Peaking EQ (1000 Hz, Q = 0.8f) */
+        yL = c1.b0 * xL + c1.b1 * sL1.x1 + c1.b2 * sL1.x2 - c1.a1 * sL1.y1 - c1.a2 * sL1.y2;
+        sL1.x2 = sL1.x1; sL1.x1 = xL; sL1.y2 = sL1.y1; sL1.y1 = yL;
+        xL = yL;
+
+        yR = c1.b0 * xR + c1.b1 * sR1.x1 + c1.b2 * sR1.x2 - c1.a1 * sR1.y1 - c1.a2 * sR1.y2;
+        sR1.x2 = sR1.x1; sR1.x1 = xR; sR1.y2 = sR1.y1; sR1.y1 = yR;
+        xR = yR;
+
+        /* Band 2: High-shelf (8000 Hz) */
+        yL = c2.b0 * xL + c2.b1 * sL2.x1 + c2.b2 * sL2.x2 - c2.a1 * sL2.y1 - c2.a2 * sL2.y2;
+        sL2.x2 = sL2.x1; sL2.x1 = xL; sL2.y2 = sL2.y1; sL2.y1 = yL;
+
+        yR = c2.b0 * xR + c2.b1 * sR2.x1 + c2.b2 * sR2.x2 - c2.a1 * sR2.y1 - c2.a2 * sR2.y2;
+        sR2.x2 = sR2.x1; sR2.x1 = xR; sR2.y2 = sR2.y1; sR2.y1 = yR;
+
+        /* Optional Mid/Side Stereo Widening (UNIQUE preset) */
+        if (do_widen) {
+            float mid  = 0.5f * (yL + yR);
+            float side = 0.5f * (yL - yR) * side_gain;
+            yL = mid + side;
+            yR = mid - side;
+        }
+
+        /* Soft-knee limiter for MEGA BASS, plus soft saturation near full-scale */
+        if (do_limit) {
+            yL = eq_soft_limit_sample(yL);
+            yR = eq_soft_limit_sample(yR);
+        } else {
+            const float sthresh = 29000.0f;
+            const float sknee   = 3767.0f;
+            if (yL > sthresh) {
+                float ex = yL - sthresh;
+                yL = sthresh + (ex * sknee) / (ex + sknee);
+            } else if (yL < -sthresh) {
+                float ex = -yL - sthresh;
+                yL = -sthresh - (ex * sknee) / (ex + sknee);
+            }
+            if (yR > sthresh) {
+                float ex = yR - sthresh;
+                yR = sthresh + (ex * sknee) / (ex + sknee);
+            } else if (yR < -sthresh) {
+                float ex = -yR - sthresh;
+                yR = -sthresh - (ex * sknee) / (ex + sknee);
+            }
+        }
+
+        outL = (int)yL;
+        outR = (int)yR;
+        if (outL >  32767) outL =  32767;
+        if (outL < -32768) outL = -32768;
+        if (outR >  32767) outR =  32767;
+        if (outR < -32768) outR = -32768;
+
+        buf[2 * i]     = (short)outL;
+        buf[2 * i + 1] = (short)outR;
+    }
+
+    g_eq_state[0][0] = sL0; g_eq_state[0][1] = sL1; g_eq_state[0][2] = sL2;
+    g_eq_state[1][0] = sR0; g_eq_state[1][1] = sR1; g_eq_state[1][2] = sR2;
+}
+
+void audio_set_eq(int preset)
+{
+    if (preset < 0 || preset >= EQ_COUNT)
+        preset = EQ_OFF;
+    g_eq_preset = preset;
+}
+
+int audio_get_eq(void)
+{
+    return g_eq_preset;
+}
+
+int audio_cycle_eq(int dir)
+{
+    int cur = g_eq_preset;
+    int next;
+    if (dir == 0) dir = 1;
+    next = (cur + dir) % EQ_COUNT;
+    if (next < 0) next += EQ_COUNT;
+    g_eq_preset = next;
+    return next;
+}
+
+const char *audio_eq_name(void)
+{
+    int p = g_eq_preset;
+    if (p < 0 || p >= EQ_COUNT) p = EQ_OFF;
+    return EQ_PRESETS[p].name;
 }
 
 static void analyze_pcm(const short *buf, int frames, float *lp, float *lpb)
@@ -276,6 +553,7 @@ static void play_mp3_file(const char *path, int total)
     g_elapsed_ms  = 0;
     g_finished    = 0;
     set_err(AERR_NONE, 0);
+    eq_reset_state();
     g_state       = AUDIO_PLAYING;
     lock(); g_seek_req = 0; unlock();
 
@@ -303,6 +581,7 @@ static void play_mp3_file(const char *path, int total)
                 played = tframe * spf;
                 g_elapsed_ms = (int)(played * 1000 / rate);
                 eof = 0;
+                eq_reset_state();
             }
         }
 
@@ -330,6 +609,10 @@ static void play_mp3_file(const char *path, int total)
 
         spc = dec / 4;
         if (spc <= 0) continue;
+        if (g_eq_preset != EQ_OFF) {
+            apply_eq_pcm(buf, spc, rate);
+            sceKernelDcacheWritebackRange(buf, spc * 2 * sizeof(short));
+        }
         analyze_pcm(buf, spc, &lpf, lpb);
         {
             int sr = src_ensure(spc, rate);
@@ -381,6 +664,7 @@ static void play_flac_file(const char *path, int total)
     g_elapsed_ms = 0;
     g_finished   = 0;
     set_err(AERR_NONE, 0);
+    eq_reset_state();
     g_state      = AUDIO_PLAYING;
     lock(); g_seek_req = 0; unlock();
 
@@ -403,6 +687,7 @@ static void play_flac_file(const char *path, int total)
             if (flac_seek_ms(seek_ms) >= 0) {
                 played = (long long)seek_ms * rate / 1000;
                 g_elapsed_ms = seek_ms;
+                eq_reset_state();
             }
         }
 
@@ -423,6 +708,7 @@ static void play_flac_file(const char *path, int total)
 
         dma_buf = out_buf[buf_idx];
         memcpy(dma_buf, buf, (size_t)FLAC_OUT_SPC * 2 * sizeof(short));
+        apply_eq_pcm(dma_buf, valid_frames, rate);
         sceKernelDcacheWritebackRange(dma_buf, FLAC_OUT_SPC * 2 * sizeof(short));
         buf_idx ^= 1;
 
@@ -450,6 +736,9 @@ static void play_m4a_file(const char *path, int total)
     int rate, dur, rc;
     long long played = 0;
 
+    /* Ensure PSP CPU runs at full 333 MHz during M4A/ALAC decoding */
+    scePowerSetClockFrequency(333, 333, 166);
+
     rc = m4a_open(path);
     if (rc < 0) {
         int merr = m4a_last_open_error();
@@ -465,15 +754,16 @@ static void play_m4a_file(const char *path, int total)
     if (rate <= 0) rate = 44100;
     dur = m4a_duration_sec();
 
-    g_codec_fmt    = 2; /* AFMT_M4A */
-    g_sample_rate  = rate;
-    g_bit_depth    = 16;
+    g_codec_fmt    = m4a_is_alac() ? 3 : 2; /* 3 = ALAC, 2 = AAC/M4A */
+    g_sample_rate  = m4a_source_rate();
+    g_bit_depth    = m4a_bit_depth();
     g_bitrate_kbps = m4a_bitrate_kbps();
     g_channels     = m4a_channels();
     g_total_sec  = (total > 0) ? total : ((dur > 0) ? dur : 0);
     g_elapsed_ms = 0;
     g_finished   = 0;
     set_err(AERR_NONE, 0);
+    eq_reset_state();
     g_state      = AUDIO_PLAYING;
     lock(); g_seek_req = 0; unlock();
 
@@ -495,6 +785,7 @@ static void play_m4a_file(const char *path, int total)
             if (m4a_seek_ms(seek_ms) >= 0) {
                 played = (long long)seek_ms * rate / 1000;
                 g_elapsed_ms = seek_ms;
+                eq_reset_state();
             }
         }
 
@@ -508,6 +799,10 @@ static void play_m4a_file(const char *path, int total)
         }
 
         if (spc <= 0 || !buf) continue;
+        if (g_eq_preset != EQ_OFF) {
+            apply_eq_pcm(buf, valid_frames, rate);
+            sceKernelDcacheWritebackRange(buf, spc * 2 * sizeof(short));
+        }
         analyze_pcm(buf, valid_frames, &lpf, lpb);
         {
             int sr = src_ensure(spc, rate);
@@ -769,8 +1064,9 @@ int audio_last_error(char *out, int n)
 const char *audio_codec(void)
 {
     int fmt = g_codec_fmt;
+    if (fmt == 3)         return "ALAC";
     if (fmt == AFMT_FLAC) return "FLAC";
-    if (fmt == AFMT_M4A)  return "M4A";
+    if (fmt == AFMT_M4A)  return "AAC";
     return "MP3";
 }
 

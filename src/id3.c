@@ -47,10 +47,76 @@ static int put_utf8(char *out, int *n, int size, unsigned int c)
     return 1;
 }
 
-static void copy_fixed(char *dst, int dstsz, const char *src, int n)
+static void copy_fixed_cp1251(char *dst, int dstsz, const char *src, int n)
 {
+    static const unsigned short CP1251_80_BF[64] = {
+        0x0402, 0x0403, 0x201A, 0x0453, 0x201E, 0x2026, 0x2020, 0x2021,
+        0x20AC, 0x2030, 0x0409, 0x2039, 0x040A, 0x040C, 0x040B, 0x040F,
+        0x0452, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+        0x0020, 0x2122, 0x0459, 0x203A, 0x045A, 0x045C, 0x045B, 0x045F,
+        0x00A0, 0x040E, 0x045E, 0x0408, 0x00A4, 0x0490, 0x00A6, 0x00A7,
+        0x0401, 0x00A9, 0x0404, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x0407,
+        0x00B0, 0x00B1, 0x0406, 0x0456, 0x0491, 0x00B5, 0x00B6, 0x00B7,
+        0x0451, 0x2116, 0x0454, 0x00BB, 0x0458, 0x0405, 0x0455, 0x0457
+    };
     int o = 0, i;
     if (dstsz <= 0) return;
+    for (i = 0; i < n && o < dstsz - 1; i++) {
+        unsigned char c = (unsigned char)src[i];
+        unsigned int u;
+        if (c == 0) break;
+        if (c < 0x20 || c == 0x7F) continue;
+        if (c < 0x80) {
+            u = c;
+        } else if (c >= 0xC0) {
+            u = 0x0410u + (c - 0xC0u);
+        } else {
+            u = CP1251_80_BF[c - 0x80u];
+        }
+        if (!put_utf8(dst, &o, dstsz, u)) break;
+    }
+    while (o > 0 && dst[o - 1] == ' ') o--;
+    dst[o] = '\0';
+}
+
+static int looks_like_cp1251(const unsigned char *s, long len)
+{
+    int cyr_hi = 0, lat_hi = 0;
+    long k;
+    for (k = 0; k < len && s[k]; k++) {
+        unsigned char c = s[k];
+        if (c >= 0xC0 || c == 0xA8 || c == 0xB8) cyr_hi++;
+        else if (c >= 0x80) lat_hi++;
+    }
+    /* Russian words in CP1251 consist almost entirely of 0xC0..0xFF (plus Ё/ё 0xA8/0xB8).
+     * If there are 2+ Cyrillic-range bytes and they dominate high bytes, treat as CP1251. */
+    return (cyr_hi >= 2 && cyr_hi >= lat_hi * 2);
+}
+
+static void copy_fixed(char *dst, int dstsz, const char *src, int n)
+{
+    int o = 0, i, looks_utf8 = 1, has_hi = 0;
+    if (dstsz <= 0) return;
+    for (i = 0; i < n && src[i]; i++) {
+        unsigned char c = (unsigned char)src[i];
+        if (c >= 0x80) {
+            has_hi = 1;
+            if ((c & 0xE0) == 0xC0 && i + 1 < n && ((unsigned char)src[i + 1] & 0xC0) == 0x80) {
+                i++;
+            } else if ((c & 0xF0) == 0xE0 && i + 2 < n &&
+                       ((unsigned char)src[i + 1] & 0xC0) == 0x80 &&
+                       ((unsigned char)src[i + 2] & 0xC0) == 0x80) {
+                i += 2;
+            } else {
+                looks_utf8 = 0;
+                break;
+            }
+        }
+    }
+    if (has_hi && !looks_utf8 && looks_like_cp1251((const unsigned char *)src, n)) {
+        copy_fixed_cp1251(dst, dstsz, src, n);
+        return;
+    }
     for (i = 0; i < n && o < dstsz - 1; i++) {
         unsigned char c = (unsigned char)src[i];
         if (c == 0) break;
@@ -125,27 +191,34 @@ static void decode_text(int enc, const unsigned char *s, long len,
                 out[o++] = (char)c;
         }
     } else {
-        /* ISO-8859-1 or raw UTF-8 in enc==0 tags */
-        int looks_utf8 = 0;
+        /* ISO-8859-1, Windows-1251, or raw UTF-8 in enc==0 tags */
+        int looks_utf8 = 1, has_hi = 0;
         long k;
         for (k = 0; k < len && s[k]; k++) {
-            if ((s[k] & 0xE0) == 0xC0 && k + 1 < len && (s[k + 1] & 0xC0) == 0x80) {
-                looks_utf8 = 1;
-                break;
-            }
-            if ((s[k] & 0xF0) == 0xE0 && k + 2 < len &&
-                (s[k + 1] & 0xC0) == 0x80 && (s[k + 2] & 0xC0) == 0x80) {
-                looks_utf8 = 1;
-                break;
+            unsigned char c = s[k];
+            if (c >= 0x80) {
+                has_hi = 1;
+                if ((c & 0xE0) == 0xC0 && k + 1 < len && (s[k + 1] & 0xC0) == 0x80) {
+                    k++;
+                } else if ((c & 0xF0) == 0xE0 && k + 2 < len &&
+                           (s[k + 1] & 0xC0) == 0x80 && (s[k + 2] & 0xC0) == 0x80) {
+                    k += 2;
+                } else {
+                    looks_utf8 = 0;
+                    break;
+                }
             }
         }
-        if (looks_utf8) {
+        if (has_hi && looks_utf8) {
             for (; i < len && o < outsz - 1; i++) {
                 unsigned char c = s[i];
                 if (c == 0) break;
                 if (c >= 0x20 && c != 0x7F)
                     out[o++] = (char)c;
             }
+        } else if (has_hi && looks_like_cp1251(s, len)) {
+            copy_fixed_cp1251(out, outsz, (const char *)s, (int)len);
+            return;
         } else {
             for (; i < len; i++) {
                 unsigned char c = s[i];

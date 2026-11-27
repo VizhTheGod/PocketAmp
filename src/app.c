@@ -132,6 +132,27 @@ Texture *app_load_cover(Record *r, int size)
     return r ? load_cover_for_record_ex(r, size, &g_app.play_tex_is_placeholder) : NULL;
 }
 
+Texture *app_active_cover_for_screen(int screen_id)
+{
+    if (screen_id == SCREEN_NOWPLAYING) {
+        if (g_app.play_tex)      return g_app.play_tex;
+        if (g_app.rec_thumb_tex) return g_app.rec_thumb_tex;
+        return g_app.preview_tex;
+    }
+    if (screen_id == SCREEN_RECORD) {
+        if (g_app.rec_thumb_tex) return g_app.rec_thumb_tex;
+        if (g_app.play_tex)      return g_app.play_tex;
+        return g_app.preview_tex;
+    }
+    {
+        Texture *lib_tex = ui_library_active_cover();
+        if (lib_tex)             return lib_tex;
+        if (g_app.preview_tex)   return g_app.preview_tex;
+        if (g_app.play_tex)      return g_app.play_tex;
+        return g_app.rec_thumb_tex;
+    }
+}
+
 void open_record_ptr(Record *r)
 {
     if (!r) return;
@@ -291,12 +312,15 @@ void start_play(int index, int go_nowplaying, int animate)
         g_app.np_anim = animate ? 0.0f : 1.0f;
 
         if (animate) {
-            g_app.np_view    = NP_VIEW_COVER;
-            g_app.viz_style  = VIZ_STYLE_FIELD;
-            g_app.lyrics_anim = 0.0f;
-            g_app.viz_anim    = 0.0f;
+            g_app.np_view       = NP_VIEW_COVER;
+            g_app.viz_style     = VIZ_STYLE_FIELD;
+            g_app.lyrics_anim   = 0.0f;
+            g_app.viz_anim      = 0.0f;
+            g_app.np_queue_open = 0;
         }
     }
+    if (!g_app.np_queue_open)
+        g_app.np_queue_sel = index;
 }
 
 void play_record(Record *r, int index, int go_nowplaying, int animate)
@@ -327,9 +351,11 @@ void play_record(Record *r, int index, int go_nowplaying, int animate)
 void goto_nowplaying(void)
 {
     if (!playback_active()) return;
-    g_app.np_from = g_app.screen;
-    g_app.screen  = SCREEN_NOWPLAYING;
-    g_app.np_anim = 1.0f;  
+    g_app.np_from       = g_app.screen;
+    g_app.screen        = SCREEN_NOWPLAYING;
+    g_app.np_anim       = 1.0f;
+    g_app.np_queue_open = 0;
+    g_app.np_queue_sel  = g_app.np_index;
 }
 
 int playback_active(void)
@@ -428,8 +454,13 @@ static void shuffle_sync(int cur)
 int next_track_index(int cur)
 {
     int n = g_app.play_rec ? g_app.play_rec->track_count : 0;
+    if (n <= 0) return cur;
+    if (!g_app.shuffle) {
+        if (cur + 1 < n) return cur + 1;
+        if (g_app.repeat_mode != REPEAT_OFF) return 0;
+        return cur + 1;
+    }
     if (n <= 1) return cur;
-    if (!g_app.shuffle) return cur + 1;
 
     shuffle_sync(cur);
     if (shuf_n <= 1)
@@ -446,8 +477,13 @@ int next_track_index(int cur)
 int prev_track_index(int cur)
 {
     int n = g_app.play_rec ? g_app.play_rec->track_count : 0;
+    if (n <= 0) return cur;
+    if (!g_app.shuffle) {
+        if (cur > 0) return cur - 1;
+        if (g_app.repeat_mode == REPEAT_ALL) return n - 1;
+        return 0;
+    }
     if (n <= 1) return cur;
-    if (!g_app.shuffle) return cur - 1;
 
     shuffle_sync(cur);
     if (shuf_n <= 1) return cur > 0 ? cur - 1 : cur;
@@ -459,14 +495,15 @@ void handle_auto_advance(void)
 {
     if (!audio_finished()) return;
     audio_clear_finished();
-    if (!g_app.play_rec) return;
+    if (!g_app.play_rec || g_app.play_rec->track_count <= 0) return;
 
-    if (g_app.shuffle && g_app.play_rec->track_count > 1) {
-
+    if (g_app.repeat_mode == REPEAT_ONE) {
+        start_play(g_app.np_index, 0, 0);
+    } else if (g_app.shuffle && g_app.play_rec->track_count > 1) {
         start_play(next_track_index(g_app.np_index), 0, 0);
     } else if (g_app.np_index < g_app.play_rec->track_count - 1) {
-
         start_play(g_app.np_index + 1, 0, 0);
+    } else if (g_app.repeat_mode == REPEAT_ALL) {
+        start_play(0, 0, 0);
     }
-
 }

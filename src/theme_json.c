@@ -8,6 +8,7 @@
 #include <math.h>
 
 #include "theme_json.h"
+#include "wsz.h"
 #include "cJSON.h"
 #include "app.h"
 #include "audio.h"
@@ -32,7 +33,8 @@ typedef enum {
     ELEM_VISUALIZER,
     ELEM_STATE_ICON,
     ELEM_LYRICS,
-    ELEM_PAGE_DOTS
+    ELEM_PAGE_DOTS,
+    ELEM_TRACK_LIST
 } ElemType;
 
 typedef enum {
@@ -94,6 +96,7 @@ typedef struct {
 
     /* album_art */
     int          dither;
+    int          circle;
     Texture     *fallback_tex;
 
     /* text */
@@ -128,6 +131,8 @@ typedef struct {
     int          gap;
     unsigned int peak_color;
     int          has_peak;
+    int          has_vis_grad;
+    unsigned int vis_grad[16];
     TVizStyle    viz_style;
     float        bar_val[MAX_VIZ_BARS];
     float        peak_val[MAX_VIZ_BARS];
@@ -139,10 +144,22 @@ typedef struct {
     Texture     *tex_paused;
     Texture     *tex_stopped;
 
-    /* lyrics & page_dots */
+    /* lyrics & page_dots & track_list */
     unsigned int active_color;
+    unsigned int sel_color;
+    unsigned int dim_color;
     char         empty_text[64];
     int          dot_count;
+    int          rows;
+    Font         title_font;
+    Font         sub_font;
+    Font         num_font;
+    Font         dur_font;
+    int          highlight_none;
+    int          heart_size;
+    int          floating_notes;
+    int          fade_bottom;
+    int          scrollbar;
 } ThemeElement;
 
 typedef struct {
@@ -163,6 +180,9 @@ typedef struct {
     char           name[64];
     char           author[64];
     char           version[24];
+    int            is_wsz;
+    Texture       *wsz_numbers_tex;
+    unsigned int   wsz_sel_bg;
 
     ThemeScreenCfg np_cfg;
     ThemeElement   np_elems[THEME_MAX_ELEMENTS];
@@ -181,6 +201,7 @@ typedef struct {
 
 static char            g_themes_root[256] = "ms0:/PSP/GAME/2TUFFwav/themes";
 static char            g_folders[THEME_MAX_FOLDERS][64];
+static char            g_folder_names[THEME_MAX_FOLDERS][64];
 static int             g_folder_count = 0;
 
 static TexCacheSlot    g_tex_pool[THEME_MAX_TEXTURES];
@@ -189,7 +210,8 @@ static cJSON          *g_cjson_root = NULL;
 
 static CustomThemeData g_custom;
 static int             g_json_active = 0;
-static int             g_cur_screen = 0;
+static int             g_wsz_active  = 0;
+static int             g_cur_screen  = 0;
 static Texture        *g_rounded_play_tex = NULL;
 static int             g_rounded_play_rad = 0;
 
@@ -398,8 +420,56 @@ static void free_all_theme_resources(void)
     }
 
     memset(&g_custom, 0, sizeof(g_custom));
+    g_wsz_active       = 0;
     g_rounded_play_tex = NULL;
     g_rounded_play_rad = 0;
+    text_set_force_win95(0);
+}
+
+static Texture *register_generated_texture(const char *tag, Texture *t)
+{
+    if (!t) return NULL;
+    if (g_tex_count >= THEME_MAX_TEXTURES) {
+        tex_free(t);
+        return NULL;
+    }
+    snprintf(g_tex_pool[g_tex_count].rel_path,
+             sizeof(g_tex_pool[g_tex_count].rel_path), "%s",
+             tag ? tag : "_gen");
+    g_tex_pool[g_tex_count].tex = t;
+    g_tex_count++;
+    return t;
+}
+
+static int is_wsz_file(const char *name)
+{
+    const char *dot;
+    if (!name || !name[0]) return 0;
+    dot = strrchr(name, '.');
+    if (!dot) return 0;
+    return (strcasecmp(dot, ".wsz") == 0);
+}
+
+static void format_wsz_display_name(const char *filename, char *out, int outsz)
+{
+    int i = 0;
+    const char *dot;
+    int max_len;
+
+    if (!out || outsz <= 0) return;
+    out[0] = '\0';
+    if (!filename) return;
+
+    dot = strrchr(filename, '.');
+    max_len = dot ? (int)(dot - filename) : (int)strlen(filename);
+    if (max_len >= outsz) max_len = outsz - 1;
+
+    for (i = 0; i < max_len; i++) {
+        char c = filename[i];
+        if (c == '_') c = ' ';
+        out[i] = (char)toupper((unsigned char)c);
+    }
+    out[i] = '\0';
 }
 
 static Texture *preload_theme_texture(const char *folder, const char *rel_path)
@@ -486,6 +556,43 @@ void theme_json_shutdown(void)
     theme_json_unload();
 }
 
+static void probe_theme_display_name(const char *jpath, const char *folder,
+                                     char *out, int outsz)
+{
+    SceUID fd;
+    char buf[1024];
+    int rd;
+
+    if (!out || outsz <= 0) return;
+    snprintf(out, (size_t)outsz, "%s", folder ? folder : "");
+
+    fd = sceIoOpen(jpath, PSP_O_RDONLY, 0777);
+    if (fd < 0) return;
+    rd = sceIoRead(fd, buf, sizeof(buf) - 1);
+    sceIoClose(fd);
+    if (rd <= 0) return;
+    buf[rd] = '\0';
+
+    {
+        const char *p = strstr(buf, "\"name\"");
+        if (p) {
+            p = strchr(p + 6, ':');
+            if (p) {
+                p = strchr(p + 1, '"');
+                if (p) {
+                    int i = 0;
+                    p++;
+                    while (p[i] && p[i] != '"' && p[i] != '\r' && p[i] != '\n' && i < outsz - 1) {
+                        out[i] = p[i];
+                        i++;
+                    }
+                    if (i > 0) out[i] = '\0';
+                }
+            }
+        }
+    }
+}
+
 void theme_json_scan(void)
 {
     SceUID dfd;
@@ -504,13 +611,25 @@ void theme_json_scan(void)
 
     memset(&ent, 0, sizeof(ent));
     while (sceIoDread(dfd, &ent) > 0) {
-        if (FIO_S_ISDIR(ent.d_stat.st_mode) && ent.d_name[0] != '.') {
-            char jpath[512];
-            snprintf(jpath, sizeof(jpath), "%s/%s/theme.json",
-                     g_themes_root, ent.d_name);
-            if (file_exists_io(jpath) && g_folder_count < THEME_MAX_FOLDERS) {
+        if (ent.d_name[0] != '.') {
+            if (FIO_S_ISDIR(ent.d_stat.st_mode)) {
+                char jpath[512];
+                snprintf(jpath, sizeof(jpath), "%s/%s/theme.json",
+                         g_themes_root, ent.d_name);
+                if (file_exists_io(jpath) && g_folder_count < THEME_MAX_FOLDERS) {
+                    snprintf(g_folders[g_folder_count],
+                             sizeof(g_folders[0]), "%s", ent.d_name);
+                    probe_theme_display_name(jpath, ent.d_name,
+                                             g_folder_names[g_folder_count],
+                                             (int)sizeof(g_folder_names[0]));
+                    g_folder_count++;
+                }
+            } else if (is_wsz_file(ent.d_name) && g_folder_count < THEME_MAX_FOLDERS) {
                 snprintf(g_folders[g_folder_count],
                          sizeof(g_folders[0]), "%s", ent.d_name);
+                format_wsz_display_name(ent.d_name,
+                                        g_folder_names[g_folder_count],
+                                        (int)sizeof(g_folder_names[0]));
                 g_folder_count++;
             }
         }
@@ -641,6 +760,43 @@ static ElemView parse_view_str(const char *s)
     return EVIEW_ALL;
 }
 
+static Font parse_font_str(const char *s, Font def_f)
+{
+    if (!s || !s[0]) return def_f;
+    if (strcasecmp(s, "lg") == 0 || strcasecmp(s, "large") == 0 ||
+        strcasecmp(s, "big") == 0 || strcasecmp(s, "bold") == 0)
+        return F_LG;
+    if (strcasecmp(s, "md") == 0 || strcasecmp(s, "medium") == 0 ||
+        strcasecmp(s, "mid") == 0)
+        return F_MD;
+    if (strcasecmp(s, "sm") == 0 || strcasecmp(s, "small") == 0)
+        return F_SM;
+    return def_f;
+}
+
+static int parse_face_str(const char *s)
+{
+    if (!s || !s[0]) return -1;
+    if (strcasecmp(s, "sans") == 0 ||
+        strcasecmp(s, "sans-serif") == 0 ||
+        strcasecmp(s, "helvetica") == 0)
+        return FACE_SANS;
+    if (strcasecmp(s, "mono") == 0 ||
+        strcasecmp(s, "plex") == 0)
+        return FACE_PLEX;
+    if (strcasecmp(s, "pixel") == 0)
+        return FACE_PIXEL;
+    if (strcasecmp(s, "win95") == 0 ||
+        strcasecmp(s, "tahoma") == 0 ||
+        strcasecmp(s, "ms_sans") == 0)
+        return FACE_WIN95;
+    if (strcasecmp(s, "gramo") == 0 ||
+        strcasecmp(s, "gramophone") == 0 ||
+        strcasecmp(s, "barlow") == 0)
+        return FACE_GRAMO;
+    return -1;
+}
+
 static void parse_nowplaying_elements(const char *folder, const cJSON *elems_arr)
 {
     const cJSON *el;
@@ -700,36 +856,51 @@ static void parse_nowplaying_elements(const char *folder, const cJSON *elems_arr
             dst->shadow       = json_bool(el, "shadow", 0, NULL);
             g_custom.np_elem_count++;
         } else if (strcasecmp(type_str, "album_art") == 0) {
-            int has_dith = 0, has_r = 0;
+            int has_dith = 0, has_r = 0, min_dim;
             dst->type   = ELEM_ALBUM_ART;
             if (dst->w <= 0) dst->w = 156;
             if (dst->h <= 0) dst->h = 156;
             dst->dither = json_bool(el, "dither", 0, &has_dith);
             if (has_dith)
                 g_custom.np_album_dither = dst->dither;
+            dst->circle = json_bool(el, "circle", 0, NULL);
             dst->radius = json_int(el, "radius", 0, &has_r);
             if (!has_r)
                 dst->radius = json_int(el, "border_radius", 0, &has_r);
             if (!has_r)
                 dst->radius = json_int(el, "corner_radius", 0, NULL);
             if (dst->radius < 0) dst->radius = 0;
+            min_dim = (dst->w < dst->h) ? dst->w : dst->h;
+            if (dst->circle || (dst->radius > 0 && dst->radius >= min_dim / 2)) {
+                dst->circle = 1;
+                dst->radius = min_dim / 2;
+            }
             if (dst->radius > 0) {
                 /* Scale screen radius to COVER_TEX resolution */
-                int scaled_r = (dst->w > 0)
-                               ? ((dst->radius * COVER_TEX + dst->w / 2) / dst->w)
-                               : dst->radius;
+                int scaled_r = dst->circle
+                               ? (COVER_TEX / 2)
+                               : ((dst->w > 0)
+                                  ? ((dst->radius * COVER_TEX + dst->w / 2) / dst->w)
+                                  : dst->radius);
                 if (scaled_r < 1) scaled_r = 1;
                 g_custom.np_album_radius = scaled_r;
             }
-            dst->shadow = json_bool(el, "shadow", dst->radius > 0 ? 1 : 0, NULL);
-            dst->gloss  = json_bool(el, "gloss",  dst->radius > 0 ? 1 : 0, NULL);
+            dst->shadow = json_bool(el, "shadow", (dst->radius > 0 && !dst->circle) ? 1 : 0, NULL);
+            dst->gloss  = json_bool(el, "gloss",  (dst->radius > 0 && !dst->circle) ? 1 : 0, NULL);
+            dst->spin_rpm          = json_float(el, "spin_rpm", 0.0f);
+            dst->spin_when_playing = json_bool(el, "spin_when_playing", 1, NULL);
+            dst->spin_angle        = 0.0f;
             json_str(el, "fallback", tmp_str, sizeof(tmp_str), "");
             if (tmp_str[0]) {
                 dst->fallback_tex = preload_theme_texture(folder, tmp_str);
                 if (dst->fallback_tex && dst->radius > 0 && !dst->dither) {
-                    int fb_r = (dst->w > 0)
-                               ? ((dst->radius * dst->fallback_tex->w + dst->w / 2) / dst->w)
-                               : dst->radius;
+                    int fb_min = (dst->fallback_tex->w < dst->fallback_tex->h)
+                                 ? dst->fallback_tex->w : dst->fallback_tex->h;
+                    int fb_r = dst->circle
+                               ? (fb_min / 2)
+                               : ((dst->w > 0)
+                                  ? ((dst->radius * dst->fallback_tex->w + dst->w / 2) / dst->w)
+                                  : dst->radius);
                     image_apply_rounded_corners(dst->fallback_tex, fb_r);
                 }
             }
@@ -738,29 +909,9 @@ static void parse_nowplaying_elements(const char *folder, const cJSON *elems_arr
             dst->type  = ELEM_TEXT;
             json_str(el, "content", dst->content, sizeof(dst->content), "");
             json_str(el, "font", tmp_str, sizeof(tmp_str), "sm");
-            if (strcasecmp(tmp_str, "lg") == 0 ||
-                strcasecmp(tmp_str, "large") == 0 ||
-                strcasecmp(tmp_str, "big") == 0 ||
-                strcasecmp(tmp_str, "bold") == 0)
-                dst->font = F_LG;
-            else
-                dst->font = F_SM;
+            dst->font = parse_font_str(tmp_str, F_SM);
             json_str(el, "face", tmp_str, sizeof(tmp_str), "");
-            if (strcasecmp(tmp_str, "sans") == 0 ||
-                strcasecmp(tmp_str, "sans-serif") == 0 ||
-                strcasecmp(tmp_str, "helvetica") == 0)
-                dst->face_override = FACE_SANS;
-            else if (strcasecmp(tmp_str, "mono") == 0 ||
-                     strcasecmp(tmp_str, "plex") == 0)
-                dst->face_override = FACE_PLEX;
-            else if (strcasecmp(tmp_str, "pixel") == 0)
-                dst->face_override = FACE_PIXEL;
-            else if (strcasecmp(tmp_str, "win95") == 0 ||
-                     strcasecmp(tmp_str, "tahoma") == 0 ||
-                     strcasecmp(tmp_str, "ms_sans") == 0)
-                dst->face_override = FACE_WIN95;
-            else
-                dst->face_override = -1;
+            dst->face_override = parse_face_str(tmp_str);
             dst->show_on_select = json_bool(el, "show_on_select", 0, NULL);
             dst->max_w = json_int(el, "max_w", 0, &dst->has_max_w);
             dst->color = json_color(el, "color", RGB(255, 255, 255), NULL);
@@ -770,6 +921,7 @@ static void parse_nowplaying_elements(const char *folder, const cJSON *elems_arr
             json_str(el, "align", tmp_str, sizeof(tmp_str), "left");
             dst->align  = parse_align_str(tmp_str);
             dst->scroll = json_bool(el, "scroll", 0, NULL);
+            dst->shadow = json_bool(el, "shadow", 0, NULL);
             g_custom.np_elem_count++;
         } else if (strcasecmp(type_str, "progress_bar") == 0) {
             dst->type         = ELEM_PROGRESS_BAR;
@@ -875,6 +1027,36 @@ static void parse_nowplaying_elements(const char *folder, const cJSON *elems_arr
             dst->color        = json_color(el, "color", RGB(204, 204, 204), NULL);
             dst->active_color = json_color(el, "active_color", RGB(17, 17, 17), NULL);
             g_custom.np_elem_count++;
+        } else if (strcasecmp(type_str, "track_list") == 0) {
+            dst->type         = ELEM_TRACK_LIST;
+            if (dst->w <= 0) dst->w = 194;
+            if (dst->h <= 0) dst->h = 214;
+            dst->rows         = json_int(el, "rows", 7, NULL);
+            if (dst->rows < 1)  dst->rows = 1;
+            if (dst->rows > 16) dst->rows = 16;
+            dst->color        = json_color(el, "color",        RGB(0xB5, 0xA0, 0x82), NULL);
+            dst->active_color = json_color(el, "active_color", RGB(0xF7, 0xD4, 0x88), NULL);
+            dst->sel_color    = json_color(el, "sel_color",    dst->active_color, NULL);
+            dst->dim_color    = json_color(el, "dim_color",    RGB(0x7E, 0x6B, 0x52), NULL);
+            json_str(el, "face", tmp_str, sizeof(tmp_str), "");
+            dst->face_override = parse_face_str(tmp_str);
+            json_str(el, "title_font", tmp_str, sizeof(tmp_str), "sm");
+            dst->title_font   = parse_font_str(tmp_str, F_SM);
+            json_str(el, "sub_font", tmp_str, sizeof(tmp_str), "sm");
+            dst->sub_font     = parse_font_str(tmp_str, F_SM);
+            json_str(el, "num_font", tmp_str, sizeof(tmp_str), "sm");
+            dst->num_font     = parse_font_str(tmp_str, F_SM);
+            json_str(el, "dur_font", tmp_str, sizeof(tmp_str), "sm");
+            dst->dur_font     = parse_font_str(tmp_str, F_SM);
+            json_str(el, "highlight", tmp_str, sizeof(tmp_str), "box");
+            dst->highlight_none = (strcasecmp(tmp_str, "none") == 0);
+            dst->heart_size     = json_int(el, "heart_size", 8, NULL);
+            if (dst->heart_size < 6)  dst->heart_size = 6;
+            if (dst->heart_size > 16) dst->heart_size = 16;
+            dst->floating_notes = json_bool(el, "floating_notes", dst->highlight_none, NULL);
+            dst->fade_bottom    = json_bool(el, "fade_bottom", dst->highlight_none, NULL);
+            dst->scrollbar      = json_bool(el, "scrollbar", dst->highlight_none, NULL);
+            g_custom.np_elem_count++;
         }
         (void)found;
     }
@@ -937,6 +1119,939 @@ void theme_json_unload(void)
     g_theme = &THEME_TABLE[theme_current()];
 }
 
+/* -------------------------------------------------------------------------
+ * 100% Authentic Winamp 2.x Desktop (Main + Equalizer + Playlist) Compositor
+ *   - Main Window:      (ox = 3,   oy = 20,  275 x 116) @ 1:1 GU_NEAREST
+ *   - Equalizer Window: (ox = 3,   oy = 136, 275 x 116) @ 1:1 GU_NEAREST (flush)
+ *   - Playlist Window:  (px = 280, py = 20,  197 x 232) @ 1:1 GU_NEAREST
+ * ------------------------------------------------------------------------- */
+
+#define WSZ_MAIN_X  3
+#define WSZ_MAIN_Y  20
+#define WSZ_MAIN_W  275
+#define WSZ_MAIN_H  116
+
+#define WSZ_EQ_X    3
+#define WSZ_EQ_Y    136
+#define WSZ_EQ_W    275
+#define WSZ_EQ_H    116
+
+#define WSZ_PL_X    280
+#define WSZ_PL_Y    20
+#define WSZ_PL_W    197
+#define WSZ_PL_H    232
+
+static uint32_t dim_rgba(uint32_t col, int num, int den)
+{
+    unsigned int r = ((col & 0xFFu) * (unsigned int)num) / (unsigned int)den;
+    unsigned int g = (((col >> 8) & 0xFFu) * (unsigned int)num) / (unsigned int)den;
+    unsigned int b = (((col >> 16) & 0xFFu) * (unsigned int)num) / (unsigned int)den;
+    if (r > 255u) r = 255u;
+    if (g > 255u) g = 255u;
+    if (b > 255u) b = 255u;
+    return RGBA(r, g, b, 255);
+}
+
+static uint32_t brighten_rgba(uint32_t col, int delta)
+{
+    int r = (int)(col & 0xFFu) + delta;
+    int g = (int)((col >> 8) & 0xFFu) + delta;
+    int b = (int)((col >> 16) & 0xFFu) + delta;
+    if (r < 0) r = 0; else if (r > 255) r = 255;
+    if (g < 0) g = 0; else if (g > 255) g = 255;
+    if (b < 0) b = 0; else if (b > 255) b = 255;
+    return RGBA(r, g, b, 255);
+}
+
+static int color_luma(uint32_t col)
+{
+    int r = (int)(col & 0xFFu);
+    int g = (int)((col >> 8) & 0xFFu);
+    int b = (int)((col >> 16) & 0xFFu);
+    return (r * 77 + g * 150 + b * 29) >> 8;
+}
+
+static void compose_wsz_header(WszSurface *dst,
+                               const WszSurface *pledit,
+                               const WszSurface *titlebar,
+                               const WszSurface *main_bmp,
+                               uint32_t base_col)
+{
+    if (pledit && pledit->px && pledit->w >= 178 && pledit->h >= 20) {
+        wsz_blit_nn(dst, 0,   0, 25,  20, pledit, 0,   0, 25,  20);
+        wsz_tile_nn(dst, 25,  0, 165, 20, pledit, 127, 0, 25,  20);
+        wsz_blit_nn(dst, 190, 0, 100, 20, pledit, 26,  0, 100, 20);
+        wsz_tile_nn(dst, 290, 0, 165, 20, pledit, 127, 0, 25,  20);
+        wsz_blit_nn(dst, 455, 0, 25,  20, pledit, 153, 0, 25,  20);
+        return;
+    }
+
+    wsz_fill_rect(dst, 0, 0, 480, 20, dim_rgba(base_col, 3, 4));
+    wsz_bevel_rect(dst, 0, 0, 480, 20,
+                   brighten_rgba(base_col, 48),
+                   dim_rgba(base_col, 1, 3));
+
+    if (titlebar && titlebar->px && titlebar->w >= 275 && titlebar->h >= 14) {
+        int ox = (titlebar->w >= 302) ? 27 : 0;
+        wsz_blit_nn(dst, 0,   3, 25,  14, titlebar, ox + 0,   0, 25,  14);
+        wsz_tile_nn(dst, 25,  3, 165, 14, titlebar, ox + 25,  0, 25,  14);
+        wsz_blit_nn(dst, 190, 3, 100, 14, titlebar, ox + 87,  0, 100, 14);
+        wsz_tile_nn(dst, 290, 3, 165, 14, titlebar, ox + 200, 0, 25,  14);
+        wsz_blit_nn(dst, 455, 3, 25,  14, titlebar, ox + 250, 0, 25,  14);
+    } else if (main_bmp && main_bmp->px && main_bmp->w >= 275 && main_bmp->h >= 14) {
+        wsz_blit_nn(dst, 0,   3, 25,  14, main_bmp, 0,   0, 25,  14);
+        wsz_tile_nn(dst, 25,  3, 165, 14, main_bmp, 25,  0, 25,  14);
+        wsz_blit_nn(dst, 190, 3, 100, 14, main_bmp, 87,  0, 100, 14);
+        wsz_tile_nn(dst, 290, 3, 165, 14, main_bmp, 200, 0, 25,  14);
+        wsz_blit_nn(dst, 455, 3, 25,  14, main_bmp, 250, 0, 25,  14);
+    }
+}
+
+static void compose_wsz_panel_frame(WszSurface *dst,
+                                    int x, int y, int w, int h,
+                                    const WszSurface *pledit,
+                                    const WszSurface *main_bmp,
+                                    uint32_t base_col,
+                                    uint32_t inner_bg)
+{
+    uint32_t hi  = brighten_rgba(base_col, 58);
+    uint32_t mid = dim_rgba(base_col, 4, 5);
+    uint32_t lo  = dim_rgba(base_col, 1, 3);
+
+    wsz_fill_rect(dst, x, y, w, h, mid);
+    wsz_bevel_rect(dst, x, y, w, h, hi, lo);
+
+    if (pledit && pledit->px && pledit->w >= 43 && pledit->h >= 71) {
+        wsz_tile_nn(dst, x + 1,     y + 2, 4, h - 4, pledit, 0,  42, 4, 29);
+        wsz_tile_nn(dst, x + w - 5, y + 2, 4, h - 4, pledit, 39, 42, 4, 29);
+    } else if (main_bmp && main_bmp->px && main_bmp->w >= 275 && main_bmp->h >= 116) {
+        wsz_tile_nn(dst, x + 1,     y + 2, 4, h - 4, main_bmp, 0,   20, 4, 60);
+        wsz_tile_nn(dst, x + w - 5, y + 2, 4, h - 4, main_bmp, 271, 20, 4, 60);
+    }
+
+    wsz_bevel_rect(dst, x + 4, y + 4, w - 8, h - 8, lo, hi);
+    wsz_bevel_rect(dst, x + 5, y + 5, w - 10, h - 10,
+                   dim_rgba(lo, 1, 2), dim_rgba(hi, 3, 4));
+    wsz_fill_rect(dst, x + 6, y + 6, w - 12, h - 12, inner_bg);
+}
+
+static void build_wsz_playpaus_icons(const WszSurface *playpaus,
+                                     const WszPalette *pal,
+                                     Texture **out_play,
+                                     Texture **out_pause,
+                                     Texture **out_stop)
+{
+    /* 1:1 original 9x9 Play / Pause / Stop icons from playpaus.bmp:
+     *   - Playing: (0,  0, 9x9)
+     *   - Paused:  (9,  0, 9x9)
+     *   - Stopped: (18, 0, 9x9) */
+    int k;
+    Texture **outs[3];
+    const char *tags[3] = { "_wsz_pp_play", "_wsz_pp_pause", "_wsz_pp_stop" };
+
+    outs[0] = out_play;
+    outs[1] = out_pause;
+    outs[2] = out_stop;
+
+    for (k = 0; k < 3; k++) {
+        WszSurface s;
+        if (!wsz_surface_create(&s, 9, 9, pal->viscolor[0])) {
+            *outs[k] = NULL;
+            continue;
+        }
+        if (playpaus && playpaus->px && playpaus->w >= 27 && playpaus->h >= 9) {
+            wsz_blit_nn(&s, 0, 0, 9, 9, playpaus, k * 9, 0, 9, 9);
+        } else {
+            uint32_t fg = pal->pl_normal;
+            if (k == 0) {
+                int r;
+                for (r = 0; r < 7; r++) {
+                    int w = (r < 4) ? (r + 1) : (7 - r);
+                    wsz_fill_rect(&s, 2, 1 + r, w, 1, fg);
+                }
+            } else if (k == 1) {
+                wsz_fill_rect(&s, 1, 1, 2, 7, fg);
+                wsz_fill_rect(&s, 5, 1, 2, 7, fg);
+            } else {
+                wsz_fill_rect(&s, 1, 1, 7, 7, fg);
+            }
+        }
+        *outs[k] = register_generated_texture(tags[k], wsz_surface_to_texture(&s));
+        wsz_free_surface(&s);
+    }
+}
+
+static Texture *build_wsz_cbuttons_state(const WszSurface *cbuttons,
+                                         uint32_t base_col,
+                                         int pressed_btn_idx,
+                                         const char *tag)
+{
+    /* 1:1 original 114x18 transport strip from cbuttons.bmp:
+     *   Prev  (0,  0, 23x18)
+     *   Play  (23, 0, 23x18)
+     *   Pause (46, 0, 23x18)
+     *   Stop  (69, 0, 23x18)
+     *   Next  (92, 0, 22x18)
+     * Pressed row is at y = 18..35. */
+    static const int btn_x[5] = { 0, 23, 46, 69, 92 };
+    static const int btn_w[5] = { 23, 23, 23, 23, 22 };
+    WszSurface s;
+    Texture *t;
+    int i;
+
+    if (!wsz_surface_create(&s, 114, 18, dim_rgba(base_col, 2, 3)))
+        return NULL;
+
+    if (cbuttons && cbuttons->px && cbuttons->w >= 114 && cbuttons->h >= 18) {
+        int has_pressed_row = (cbuttons->h >= 36);
+        for (i = 0; i < 5; i++) {
+            int sy = (i == pressed_btn_idx && has_pressed_row) ? 18 : 0;
+            wsz_blit_nn(&s,
+                        btn_x[i], 0,
+                        btn_w[i], 18,
+                        cbuttons,
+                        btn_x[i], sy,
+                        btn_w[i], 18);
+        }
+    } else {
+        uint32_t hi = brighten_rgba(base_col, 65);
+        uint32_t lo = dim_rgba(base_col, 1, 3);
+        for (i = 0; i < 5; i++) {
+            int dx = btn_x[i];
+            int dw = btn_w[i];
+            int pressed = (i == pressed_btn_idx);
+            wsz_fill_rect(&s, dx, 0, dw, 18,
+                          pressed ? dim_rgba(base_col, 1, 2) : base_col);
+            wsz_bevel_rect(&s, dx, 0, dw, 18, pressed ? lo : hi, pressed ? hi : lo);
+        }
+    }
+
+    t = wsz_surface_to_texture(&s);
+    wsz_free_surface(&s);
+    return register_generated_texture(tag, t);
+}
+
+static void build_wsz_shuffle_icons(const WszSurface *shufrep,
+                                    uint32_t base_col,
+                                    uint32_t led_on_col,
+                                    Texture **out_on,
+                                    Texture **out_off)
+{
+    /* 1:1 original 47x15 Shuffle button from shufrep.bmp:
+     *   - Shuffle OFF: (28, 0,  47x15)
+     *   - Shuffle ON:  (28, 30, 47x15) */
+    int k;
+    Texture **outs[2];
+    const char *tags[2] = { "_wsz_shuf_off", "_wsz_shuf_on" };
+
+    outs[0] = out_off;
+    outs[1] = out_on;
+
+    for (k = 0; k < 2; k++) {
+        WszSurface s;
+        if (!wsz_surface_create(&s, 47, 15, base_col)) {
+            *outs[k] = NULL;
+            continue;
+        }
+        if (shufrep && shufrep->px && shufrep->w >= 74 && shufrep->h >= 45) {
+            int sw = (shufrep->w >= 75) ? 47 : 46;
+            int sy = (k == 1) ? 30 : 0;
+            wsz_blit_nn(&s, 0, 0, sw, 15, shufrep, 28, sy, sw, 15);
+        } else {
+            uint32_t hi = brighten_rgba(base_col, 60);
+            uint32_t lo = dim_rgba(base_col, 1, 3);
+            wsz_bevel_rect(&s, 0, 0, 47, 15, k ? lo : hi, k ? hi : lo);
+            wsz_fill_rect(&s, 36, 5, 6, 5, k ? led_on_col : RGBA(20, 40, 20, 255));
+        }
+        *outs[k] = register_generated_texture(tags[k], wsz_surface_to_texture(&s));
+        wsz_free_surface(&s);
+    }
+}
+
+static Texture *build_wsz_seek_thumb(const WszSurface *posbar,
+                                     uint32_t base_col)
+{
+    /* 1:1 original 29x10 seekbar thumb from posbar.bmp (248, 0, 29x10) */
+    WszSurface s;
+    Texture *t;
+
+    if (!wsz_surface_create(&s, 29, 10, base_col))
+        return NULL;
+
+    if (posbar && posbar->px && posbar->w >= 277 && posbar->h >= 10) {
+        wsz_blit_nn(&s, 0, 0, 29, 10, posbar, 248, 0, 29, 10);
+    } else {
+        uint32_t hi = brighten_rgba(base_col, 70);
+        uint32_t lo = dim_rgba(base_col, 1, 3);
+        wsz_bevel_rect(&s, 0, 0, 29, 10, hi, lo);
+        wsz_fill_rect(&s, 13, 2, 3, 6, hi);
+    }
+
+    t = wsz_surface_to_texture(&s);
+    wsz_free_surface(&s);
+    return register_generated_texture("_wsz_thumb", t);
+}
+
+static int surface_rect_has_content(const WszSurface *s, int sx, int sy, int sw, int sh)
+{
+    int x, y;
+    uint32_t first;
+    if (!s || !s->px || sx < 0 || sy < 0 || sx + sw > s->w || sy + sh > s->h)
+        return 0;
+    first = s->px[sy * s->w + sx] & 0x00FFFFFFu;
+    for (y = sy; y < sy + sh; y++) {
+        for (x = sx; x < sx + sw; x++) {
+            if ((s->px[y * s->w + x] & 0x00FFFFFFu) != first)
+                return 1;
+        }
+    }
+    return (first != 0);
+}
+
+static void compose_wsz_main_window(WszSurface *bg,
+                                    int ox, int oy,
+                                    const WszSurface *main_bmp,
+                                    const WszSurface *titlebar,
+                                    const WszSurface *monoster,
+                                    const WszSurface *volume,
+                                    const WszSurface *balance,
+                                    const WszSurface *shufrep,
+                                    const WszSurface *posbar,
+                                    const WszSurface *cbuttons,
+                                    const WszPalette *pal)
+{
+    uint32_t base = pal->mb_avg_color;
+
+    /* 1. Full 1:1 main.bmp (0, 0, 275 x 116) */
+    if (main_bmp && main_bmp->px && main_bmp->w >= 275 && main_bmp->h >= 116) {
+        wsz_blit_nn(bg, ox, oy, 275, 116, main_bmp, 0, 0, 275, 116);
+    } else {
+        wsz_fill_rect(bg, ox, oy, 275, 116, base);
+        wsz_bevel_rect(bg, ox, oy, 275, 116,
+                       brighten_rgba(base, 50), dim_rgba(base, 1, 3));
+        wsz_fill_rect(bg, ox + 10, oy + 22, 100, 42, pal->viscolor[0]);
+    }
+
+    /* 2. Active Titlebar from titlebar.bmp (27, 0, 275 x 14) -> (ox + 0, oy + 0, 275 x 14) */
+    if (titlebar && titlebar->px && titlebar->w >= 275 && titlebar->h >= 14) {
+        int tx = (titlebar->w >= 302) ? 27 : 0;
+        wsz_blit_nn(bg, ox, oy, 275, 14, titlebar, tx, 0, 275, 14);
+    }
+
+    /* 7. MONO (212, 41, 29x12) & STEREO (239, 41, 29x12) from monoster.bmp */
+    if (monoster && monoster->px && monoster->w >= 56 && monoster->h >= 24) {
+        int mw = (monoster->w >= 58) ? 29 : (monoster->w / 2);
+        /* MONO inactive at (212, 41), STEREO active at (239, 41) */
+        wsz_blit_nn(bg, ox + 212, oy + 41, mw, 12, monoster, mw, 12, mw, 12);
+        wsz_blit_nn(bg, ox + 239, oy + 41, mw, 12, monoster, 0,  0,  mw, 12);
+    }
+
+    /* 8. Volume (107, 57, 68x13) & Balance (177, 57, 38x13) */
+    if (volume && volume->px && volume->w >= 68 && volume->h >= 13) {
+        /* Last volume frame (max volume): 28 frames * 15px stride -> y = 405 (or 420 / 0) */
+        int vy = 0;
+        if (volume->h >= 433)      vy = 405;
+        else if (volume->h >= 420) vy = 405;
+        else if (volume->h >= 28)  vy = ((volume->h - 13) / 15) * 15;
+        wsz_blit_nn(bg, ox + 107, oy + 57, 68, 13, volume, 0, vy, 68, 13);
+        /* Volume thumb (14x11) at (107 + 51, 58) if present in volume.bmp at y = 422 */
+        if (volume->h >= 433) {
+            int vtx = (volume->w >= 29) ? 15 : 0;
+            wsz_blit_nn(bg, ox + 107 + 51, oy + 58, 14, 11, volume, vtx, 422, 14, 11);
+        }
+    }
+    if (balance && balance->px && balance->w >= 38 && balance->h >= 13) {
+        int bx = (balance->w >= 47) ? 9 : 0;
+        wsz_blit_nn(bg, ox + 177, oy + 57, 38, 13, balance, bx, 0, 38, 13);
+        if (balance->h >= 433) {
+            int btx = (balance->w >= 29) ? 15 : 0;
+            wsz_blit_nn(bg, ox + 177 + 12, oy + 58, 14, 11, balance, btx, 422, 14, 11);
+        } else if (volume && volume->px && volume->h >= 433) {
+            int vtx = (volume->w >= 29) ? 15 : 0;
+            wsz_blit_nn(bg, ox + 177 + 12, oy + 58, 14, 11, volume, vtx, 422, 14, 11);
+        }
+    } else if (volume && volume->px && volume->w >= 68 && volume->h >= 13) {
+        /* Fallback balance groove from volume.bmp if balance.bmp is omitted */
+        wsz_blit_nn(bg, ox + 177, oy + 57, 38, 13, volume, 15, 0, 38, 13);
+        if (volume->h >= 433) {
+            int vtx = (volume->w >= 29) ? 15 : 0;
+            wsz_blit_nn(bg, ox + 177 + 12, oy + 58, 14, 11, volume, vtx, 422, 14, 11);
+        }
+    }
+
+    /* 9. Small EQ (219, 58, 23x12) and PL (242, 58, 23x12) buttons from shufrep.bmp */
+    if (shufrep && shufrep->px && shufrep->w >= 46 && shufrep->h >= 73) {
+        int eq_sy = (shufrep->h >= 85) ? 73 : 61;
+        wsz_blit_nn(bg, ox + 219, oy + 58, 23, 12, shufrep, 0,  eq_sy, 23, 12);
+        wsz_blit_nn(bg, ox + 242, oy + 58, 23, 12, shufrep, 23, eq_sy, 23, 12);
+    }
+
+    /* 10. Seekbar trough (16, 72, 248x10) from posbar.bmp (0, 0, 248x10) */
+    if (posbar && posbar->px && posbar->w >= 248 && posbar->h >= 10) {
+        if (surface_rect_has_content(posbar, 0, 0, 248, 10))
+            wsz_blit_nn(bg, ox + 16, oy + 72, 248, 10, posbar, 0, 0, 248, 10);
+    }
+
+    /* 11. Eject button (136, 89, 22x16) from cbuttons.bmp (114, 0, 22x16) */
+    if (cbuttons && cbuttons->px && cbuttons->w >= 136 && cbuttons->h >= 16) {
+        wsz_blit_nn(bg, ox + 136, oy + 89, 22, 16, cbuttons, 114, 0, 22, 16);
+    }
+
+    /* 12. REPEAT button (210, 89, 28x15) from shufrep.bmp (0, 30, 28x15 or 0, 0, 28x15) */
+    if (shufrep && shufrep->px && shufrep->w >= 28 && shufrep->h >= 15) {
+        int r_sy = (shufrep->h >= 45) ? 30 : 0;
+        wsz_blit_nn(bg, ox + 210, oy + 89, 28, 15, shufrep, 0, r_sy, 28, 15);
+    }
+}
+
+static void compose_wsz_eq_window(WszSurface *bg,
+                                  int ox, int oy,
+                                  const WszSurface *eqmain,
+                                  const WszSurface *pledit,
+                                  const WszSurface *main_bmp,
+                                  const WszPalette *pal,
+                                  int *out_has_eq_bmp)
+{
+    /* Classic hi-fi smile EQ curve (0..27 frame index & thumb Y offset inside 63px track) */
+    static const int band_x[11]     = { 21, 78, 96, 114, 132, 150, 168, 186, 204, 222, 240 };
+    static const int band_frame[11] = { 18, 22, 20, 16,  13,  12,  14,  17,  20,  23,  24  };
+    static const int band_ty[11]    = { 16, 10, 14, 21,  27,  29,  25,  19,  14,  9,   7   };
+    int i;
+
+    if (out_has_eq_bmp) *out_has_eq_bmp = 0;
+
+    if (eqmain && eqmain->px && eqmain->w >= 275 && eqmain->h >= 116) {
+        if (out_has_eq_bmp) *out_has_eq_bmp = 1;
+
+        /* 1. Base EQ window (0, 0, 275 x 116) placed flush at (ox = 3, oy = 136) */
+        wsz_blit_nn(bg, ox, oy, 275, 116, eqmain, 0, 0, 275, 116);
+
+        /* 2. Active EQ titlebar at (0, 134, 275 x 14) pasted over (ox, oy, 275 x 14) */
+        if (eqmain->h >= 148 && surface_rect_has_content(eqmain, 0, 134, 275, 14)) {
+            wsz_blit_nn(bg, ox, oy, 275, 14, eqmain, 0, 134, 275, 14);
+        }
+
+        /* 3. ON button at (14, 18, 26x12) and AUTO button at (40, 18, 32x12) */
+        if (eqmain->h >= 131) {
+            int on_sx   = (eqmain->w >= 95 && surface_rect_has_content(eqmain, 69, 119, 26, 12)) ? 69 : 10;
+            int auto_sx = (eqmain->w >= 127 && surface_rect_has_content(eqmain, 95, 119, 32, 12)) ? 95 : 36;
+            if (surface_rect_has_content(eqmain, on_sx, 119, 26, 12))
+                wsz_blit_nn(bg, ox + 14, oy + 18, 26, 12, eqmain, on_sx, 119, 26, 12);
+            if (eqmain->w >= auto_sx + 32 && surface_rect_has_content(eqmain, auto_sx, 119, 32, 12))
+                wsz_blit_nn(bg, ox + 40, oy + 18, 32, 12, eqmain, auto_sx, 119, 32, 12);
+        }
+
+        /* 4. Preamp (x = 21) + 10 EQ Band Sliders (x = 78..240, step 18px) at y = 38 (h = 63) */
+        for (i = 0; i < 11; i++) {
+            int bx = ox + band_x[i];
+            int by = oy + 38;
+            int fr = band_frame[i];
+            int f_col = fr % 14;
+            int f_row = fr / 14;
+            int sx = 13 + f_col * 15;
+            int sy = 164 + f_row * 65;
+
+            /* If eqmain.bmp includes populated slider channel frames at (13, 164), blit frame */
+            if (eqmain->w >= sx + 14 && eqmain->h >= sy + 63 &&
+                surface_rect_has_content(eqmain, sx, sy, 14, 63)) {
+                wsz_blit_nn(bg, bx, by, 14, 63, eqmain, sx, sy, 14, 63);
+            }
+
+            /* Paste 11x11 slider thumb from (0, 164, 11x11) along the EQ curve */
+            if (eqmain->h >= 175 && surface_rect_has_content(eqmain, 0, 164, 11, 11)) {
+                wsz_blit_nn(bg, bx + 1, by + band_ty[i], 11, 11, eqmain, 0, 164, 11, 11);
+            }
+        }
+        return;
+    }
+
+    /* Fallback when eqmain.bmp is absent: build a 275x116 frame at (3, 136) */
+    compose_wsz_panel_frame(bg, ox, oy, 275, 116,
+                            pledit, main_bmp, pal->mb_avg_color, pal->viscolor[0]);
+}
+
+static void compose_wsz_playlist_window(WszSurface *bg,
+                                        int px, int py, int pw, int ph,
+                                        const WszSurface *pledit,
+                                        const WszSurface *titlebar,
+                                        const WszSurface *main_bmp,
+                                        const WszPalette *pal)
+{
+    uint32_t base = pal->mb_avg_color;
+
+    if (pledit && pledit->px && pledit->w >= 178 && pledit->h >= 110) {
+        int r_bw = (pledit->w >= 51) ? 20 : 12;
+        int r_sx = (pledit->w >= 51) ? 31 : 31;
+        int body_h = ph - 20 - 38; /* 232 - 58 = 174 */
+        int left_bot_w  = 102;
+        int right_bot_w = pw - left_bot_w; /* 95 */
+        int right_bot_sx = (pledit->w >= 275) ? (275 - right_bot_w) : 126;
+
+        /* 1. Top Titlebar (h = 20):
+         *    Left corner (0,0, 25x20), Tiled middle (127,0, 25x20),
+         *    Center logo (26,0, 100x20) at px + 48, Right corner (153,0, 25x20) */
+        wsz_blit_nn(bg, px,           py, 25,  20, pledit, 0,   0, 25,  20);
+        wsz_tile_nn(bg, px + 25,      py, 23,  20, pledit, 127, 0, 25,  20);
+        wsz_blit_nn(bg, px + 48,      py, 100, 20, pledit, 26,  0, 100, 20);
+        wsz_tile_nn(bg, px + 148,     py, 24,  20, pledit, 127, 0, 25,  20);
+        wsz_blit_nn(bg, px + pw - 25, py, 25,  20, pledit, 153, 0, 25,  20);
+
+        /* 2. Inner Playlist Background (NormalBG from pledit.txt) */
+        wsz_fill_rect(bg, px + 12, py + 20, pw - 12 - r_bw, body_h, pal->pl_normal_bg);
+
+        /* 3. Left Border (0, 42, 12x29) & Right Border (31, 42, 20x29) tiled y = 40..214 */
+        wsz_tile_nn(bg, px,             py + 20, 12,   body_h, pledit, 0,    42, 12,   29);
+        wsz_tile_nn(bg, px + pw - r_bw, py + 20, r_bw, body_h, pledit, r_sx, 42, r_bw, 29);
+
+        /* 4. Bottom Control Bar (h = 38, at y = 214..252):
+         *    Left (0, 72, 102x38) with ADD/REM/SEL/MISC & Right (180, 72, 95x38) with time/LIST */
+        wsz_blit_nn(bg, px,              py + ph - 38, left_bot_w,  38,
+                    pledit, 0,            72, left_bot_w,  38);
+        wsz_blit_nn(bg, px + left_bot_w, py + ph - 38, right_bot_w, 38,
+                    pledit, right_bot_sx, 72, right_bot_w, 38);
+        return;
+    }
+
+    /* Fallback if pledit.bmp is missing: slice frame from titlebar.bmp + main.bmp */
+    compose_wsz_panel_frame(bg, px, py, pw, ph, pledit, main_bmp, base, pal->pl_normal_bg);
+    if (titlebar && titlebar->px && titlebar->w >= 275 && titlebar->h >= 14) {
+        int ox = (titlebar->w >= 302) ? 27 : 0;
+        wsz_blit_nn(bg, px,           py, 25,  14, titlebar, ox + 0,   0, 25,  14);
+        wsz_tile_nn(bg, px + 25,      py, 23,  14, titlebar, ox + 25,  0, 25,  14);
+        wsz_blit_nn(bg, px + 48,      py, 100, 14, titlebar, ox + 87,  0, 100, 14);
+        wsz_tile_nn(bg, px + 148,     py, 24,  14, titlebar, ox + 200, 0, 25,  14);
+        wsz_blit_nn(bg, px + pw - 25, py, 25,  14, titlebar, ox + 250, 0, 25,  14);
+    }
+}
+
+static Texture *build_wsz_nowplaying_bg(const WszSurface *main_bmp,
+                                        const WszSurface *titlebar,
+                                        const WszSurface *eqmain,
+                                        const WszSurface *pledit,
+                                        const WszSurface *posbar,
+                                        const WszSurface *monoster,
+                                        const WszSurface *volume,
+                                        const WszSurface *balance,
+                                        const WszSurface *shufrep,
+                                        const WszSurface *cbuttons,
+                                        const WszPalette *pal,
+                                        int *out_has_eq_bmp)
+{
+    WszSurface bg;
+    Texture *t;
+    uint32_t desk_col = dim_rgba(pal->mb_avg_color, 1, 3);
+
+    if (!wsz_surface_create(&bg, SCR_W, SCR_H, desk_col))
+        return NULL;
+
+    /* 1. Left Top: Winamp Main Window (ox = 3, oy = 20, 275 x 116) @ 1:1 */
+    compose_wsz_main_window(&bg, WSZ_MAIN_X, WSZ_MAIN_Y,
+                            main_bmp, titlebar, monoster, volume, balance,
+                            shufrep, posbar, cbuttons, pal);
+
+    /* 2. Left Bottom: Winamp Equalizer Window (ox = 3, oy = 136, 275 x 116) @ 1:1 FLUSH */
+    compose_wsz_eq_window(&bg, WSZ_EQ_X, WSZ_EQ_Y,
+                          eqmain, pledit, main_bmp, pal, out_has_eq_bmp);
+
+    /* 3. Right Column: Winamp Playlist Editor (px = 280, py = 20, 197 x 232) @ 1:1 */
+    compose_wsz_playlist_window(&bg, WSZ_PL_X, WSZ_PL_Y, WSZ_PL_W, WSZ_PL_H,
+                                pledit, titlebar, main_bmp, pal);
+
+    t = wsz_surface_to_texture(&bg);
+    wsz_free_surface(&bg);
+    return register_generated_texture("_wsz_np_bg", t);
+}
+
+static Texture *build_wsz_library_bg(const WszSurface *main_bmp,
+                                     const WszSurface *titlebar,
+                                     const WszSurface *pledit,
+                                     const WszPalette *pal)
+{
+    WszSurface bg;
+    Texture *t;
+    uint32_t base = pal->mb_avg_color;
+
+    if (!wsz_surface_create(&bg, SCR_W, SCR_H, pal->pl_normal_bg))
+        return NULL;
+
+    compose_wsz_header(&bg, pledit, titlebar, main_bmp, base);
+    compose_wsz_panel_frame(&bg, 0, 20, SCR_W, SCR_H - 20,
+                            pledit, main_bmp, base, pal->pl_normal_bg);
+    if (main_bmp && main_bmp->px && main_bmp->w >= 275 && main_bmp->h >= 116) {
+        wsz_tile_nn(&bg, 6, 26, SCR_W - 12, SCR_H - 32, main_bmp, 8, 20, 120, 68);
+        wsz_fill_rect(&bg, 6, 26, SCR_W - 12, SCR_H - 32,
+                      (pal->pl_normal_bg & 0x00FFFFFFu) | (218u << 24));
+    }
+
+    if (pledit && pledit->px && pledit->w >= 275 && pledit->h >= 72) {
+        wsz_blit_nn(&bg, 0,   SCR_H - 20, 125, 20, pledit, 0,   72, 125, 20);
+        wsz_tile_nn(&bg, 125, SCR_H - 20, 205, 20, pledit, 179, 0,  25,  20);
+        wsz_blit_nn(&bg, 330, SCR_H - 20, 150, 20, pledit, 126, 72, 150, 20);
+        wsz_fill_rect(&bg, 0, SCR_H - 20, SCR_W, 20, RGBA(0, 0, 0, 120));
+    }
+
+    t = wsz_surface_to_texture(&bg);
+    wsz_free_surface(&bg);
+    return register_generated_texture("_wsz_lib_bg", t);
+}
+
+static ThemeElement *wsz_push_elem(ElemType type, ElemView view,
+                                   int x, int y, int w, int h)
+{
+    ThemeElement *el;
+    if (g_custom.np_elem_count >= THEME_MAX_ELEMENTS)
+        return NULL;
+    el = &g_custom.np_elems[g_custom.np_elem_count++];
+    memset(el, 0, sizeof(*el));
+    el->type          = type;
+    el->view          = view;
+    el->x             = x;
+    el->y             = y;
+    el->w             = w;
+    el->h             = h;
+    el->scale         = 1.0f;
+    el->face_override = FACE_WIN95;
+    return el;
+}
+
+static void wsz_add_text_elem_scaled(ElemView view, int x, int y, int max_w,
+                                     Font font, float scale, TextAlign align,
+                                     uint32_t col, int scroll, const char *content)
+{
+    ThemeElement *el = wsz_push_elem(ELEM_TEXT, view, x, y, max_w, font_ch(font));
+    if (!el) return;
+    strncpy(el->content, content, sizeof(el->content) - 1);
+    el->font          = font;
+    el->face_override = FACE_WIN95;
+    el->has_max_w     = (max_w > 0);
+    el->max_w         = max_w;
+    el->color         = col;
+    el->scale         = scale;
+    el->align         = align;
+    el->scroll        = scroll;
+    el->shadow        = 0;
+}
+
+static void apply_wsz_screen_palette(ThemeScreenCfg *cfg,
+                                     const WszPalette *pal,
+                                     Texture *bg_tex)
+{
+    uint32_t norm = pal->pl_normal;
+    uint32_t curr = pal->pl_current;
+    uint32_t nbg  = pal->pl_normal_bg;
+    uint32_t sbg  = pal->pl_selected_bg;
+
+    if (abs(color_luma(norm) - color_luma(nbg)) < 60)
+        norm = (color_luma(nbg) < 128) ? RGBA(0, 255, 0, 255) : RGBA(16, 24, 32, 255);
+    if (abs(color_luma(curr) - color_luma(nbg)) < 60)
+        curr = (color_luma(nbg) < 128) ? RGBA(255, 255, 255, 255) : RGBA(0, 0, 128, 255);
+    if (abs(color_luma(curr) - color_luma(sbg)) < 50)
+        sbg = (color_luma(curr) > 128) ? RGBA(0, 0, 160, 255) : RGBA(200, 220, 255, 255);
+
+    cfg->present                = 1;
+    cfg->bg_color               = nbg;
+    cfg->bg_tex                 = bg_tex;
+    cfg->dither_covers          = 0;
+    cfg->mapped_theme.bg        = nbg;
+    cfg->mapped_theme.cover_bg  = nbg;
+    cfg->mapped_theme.panel     = dim_rgba(pal->mb_avg_color, 2, 3);
+    cfg->mapped_theme.ink       = curr;
+    cfg->mapped_theme.ink_dim   = norm;
+    cfg->mapped_theme.ink_mute  = dim_rgba(norm, 3, 4);
+    cfg->mapped_theme.rule      = brighten_rgba(pal->mb_avg_color, 35);
+    cfg->mapped_theme.accent    = norm;
+    cfg->mapped_theme.accent_ink = nbg;
+    cfg->mapped_theme.sel_fill  = sbg;
+    cfg->mapped_theme.sel_ink   = curr;
+    cfg->mapped_theme.meter_on  = norm;
+    cfg->mapped_theme.meter_off = dim_rgba(pal->mb_avg_color, 1, 2);
+    cfg->mapped_theme.cover_ink = norm;
+    cfg->mapped_theme.grid      = RGBA(0, 0, 0, 0);
+    cfg->has_header_bg          = 0;
+    cfg->has_header_text        = 1;
+    cfg->header_text            = curr;
+}
+
+static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
+{
+    char wsz_path[512];
+    const Theme *base_th = &THEME_TABLE[1];
+    WszSurface main_bmp = {0}, titlebar = {0}, eqmain = {0}, pledit = {0};
+    WszSurface cbuttons = {0}, posbar = {0}, monoster = {0};
+    WszSurface playpaus = {0}, shufrep = {0}, volume = {0}, balance = {0};
+    WszSurface numbers  = {0};
+    WszPalette pal;
+    Texture *np_bg, *lib_bg, *thumb_tex, *numbers_tex = NULL;
+    Texture *pp_play = NULL, *pp_pause = NULL, *pp_stop = NULL;
+    Texture *cb_play = NULL, *cb_pause = NULL, *cb_stop = NULL;
+    Texture *shuf_on = NULL, *shuf_off = NULL;
+    ThemeElement *el;
+    int has_eq_bmp = 0;
+    int ox = WSZ_MAIN_X;
+    int oy = WSZ_MAIN_Y;
+    int i;
+
+    snprintf(wsz_path, sizeof(wsz_path), "%s/%s", g_themes_root, wsz_name);
+    if (!file_exists_io(wsz_path)) {
+        theme_json_unload();
+        theme_set(THEME_PAPER);
+        refresh_app_covers();
+        theme_json_set_toast("WSZ NOT FOUND -> DEFAULT", 1);
+        return -1;
+    }
+
+    /* Extract and decode Winamp 2.x sheets one by one */
+    wsz_load_surface_from_zip(wsz_path, "main.bmp",     &main_bmp);
+    wsz_load_surface_from_zip(wsz_path, "titlebar.bmp", &titlebar);
+    wsz_load_surface_from_zip(wsz_path, "eqmain.bmp",   &eqmain);
+    wsz_load_surface_from_zip(wsz_path, "pledit.bmp",   &pledit);
+    wsz_load_surface_from_zip(wsz_path, "cbuttons.bmp", &cbuttons);
+    wsz_load_surface_from_zip(wsz_path, "posbar.bmp",   &posbar);
+    wsz_load_surface_from_zip(wsz_path, "monoster.bmp", &monoster);
+    wsz_load_surface_from_zip(wsz_path, "playpaus.bmp", &playpaus);
+    wsz_load_surface_from_zip(wsz_path, "shufrep.bmp",  &shufrep);
+    wsz_load_surface_from_zip(wsz_path, "volume.bmp",   &volume);
+    wsz_load_surface_from_zip(wsz_path, "balance.bmp",  &balance);
+    if (!wsz_load_surface_from_zip(wsz_path, "numbers.bmp", &numbers))
+        wsz_load_surface_from_zip(wsz_path, "nums_ex.bmp", &numbers);
+
+    if (!main_bmp.px && !cbuttons.px && !pledit.px && !titlebar.px) {
+        wsz_free_surface(&main_bmp);
+        wsz_free_surface(&titlebar);
+        wsz_free_surface(&eqmain);
+        wsz_free_surface(&pledit);
+        wsz_free_surface(&cbuttons);
+        wsz_free_surface(&posbar);
+        wsz_free_surface(&monoster);
+        wsz_free_surface(&playpaus);
+        wsz_free_surface(&shufrep);
+        wsz_free_surface(&volume);
+        wsz_free_surface(&balance);
+        wsz_free_surface(&numbers);
+        theme_json_unload();
+        theme_set(THEME_PAPER);
+        refresh_app_covers();
+        theme_json_set_toast("INVALID WSZ SKIN -> DEFAULT", 1);
+        return -1;
+    }
+
+    /* Load viscolor.txt, pledit.txt & text.bmp brightest glyph color */
+    wsz_load_palette_from_zip(wsz_path, &main_bmp, &pal);
+
+    /* Composite 1:1 480x272 3-window desktop (Main + EQ + Playlist) */
+    np_bg     = build_wsz_nowplaying_bg(&main_bmp, &titlebar, &eqmain, &pledit,
+                                        &posbar, &monoster, &volume, &balance,
+                                        &shufrep, &cbuttons, &pal, &has_eq_bmp);
+    lib_bg    = build_wsz_library_bg(&main_bmp, &titlebar, &pledit, &pal);
+    thumb_tex = build_wsz_seek_thumb(&posbar, pal.mb_avg_color);
+
+    if (numbers.px && numbers.w >= 90 && numbers.h >= 13) {
+        numbers_tex = register_generated_texture("_wsz_numbers",
+                                                 wsz_surface_to_texture(&numbers));
+    }
+
+    build_wsz_playpaus_icons(&playpaus, &pal, &pp_play, &pp_pause, &pp_stop);
+
+    cb_play  = build_wsz_cbuttons_state(&cbuttons, pal.mb_avg_color, 1, "_wsz_cb_play");
+    cb_pause = build_wsz_cbuttons_state(&cbuttons, pal.mb_avg_color, 2, "_wsz_cb_pause");
+    cb_stop  = build_wsz_cbuttons_state(&cbuttons, pal.mb_avg_color, 3, "_wsz_cb_stop");
+
+    build_wsz_shuffle_icons(&shufrep, pal.mb_avg_color, pal.pl_normal,
+                            &shuf_on, &shuf_off);
+
+    /* Free all temporary BMP surfaces immediately to keep PSP-1000 RAM clean */
+    wsz_free_surface(&main_bmp);
+    wsz_free_surface(&titlebar);
+    wsz_free_surface(&eqmain);
+    wsz_free_surface(&pledit);
+    wsz_free_surface(&cbuttons);
+    wsz_free_surface(&posbar);
+    wsz_free_surface(&monoster);
+    wsz_free_surface(&playpaus);
+    wsz_free_surface(&shufrep);
+    wsz_free_surface(&volume);
+    wsz_free_surface(&balance);
+    wsz_free_surface(&numbers);
+
+    /* Populate CustomThemeData metadata and per-screen palettes */
+    strncpy(g_custom.folder, wsz_name, sizeof(g_custom.folder) - 1);
+    g_custom.folder[sizeof(g_custom.folder) - 1] = '\0';
+    format_wsz_display_name(wsz_name, g_custom.name, (int)sizeof(g_custom.name));
+    strcpy(g_custom.author, "Winamp Classic");
+    strcpy(g_custom.version, "2.x");
+    g_custom.is_wsz          = 1;
+    g_custom.wsz_numbers_tex = numbers_tex;
+    g_custom.wsz_sel_bg      = pal.pl_selected_bg;
+
+    init_screen_cfg_defaults(&g_custom.lib_cfg, base_th, g_custom.name);
+    init_screen_cfg_defaults(&g_custom.rec_cfg, base_th, g_custom.name);
+    init_screen_cfg_defaults(&g_custom.np_cfg,  base_th, g_custom.name);
+
+    apply_wsz_screen_palette(&g_custom.lib_cfg, &pal, lib_bg);
+    apply_wsz_screen_palette(&g_custom.rec_cfg, &pal, lib_bg);
+    apply_wsz_screen_palette(&g_custom.np_cfg,  &pal, np_bg);
+
+    g_custom.np_album_dither = 0;
+    g_custom.np_album_radius = 0;
+    g_custom.np_elem_count   = 0;
+
+    /* ---------------------------------------------------------------------
+     * 1:1 Authentic Winamp 2.x Main Window Interactive Elements (ox=3, oy=20)
+     * --------------------------------------------------------------------- */
+
+    /* 3. Play / Pause / Stop Icon (playpaus.bmp) at (24, 28, 9x9) */
+    el = wsz_push_elem(ELEM_STATE_ICON, EVIEW_ALL, ox + 24, oy + 28, 9, 9);
+    if (el) {
+        el->bind        = BIND_PLAYBACK;
+        el->tex_playing = pp_play;
+        el->tex_paused  = pp_pause;
+        el->tex_stopped = pp_stop;
+    }
+
+    /* 4. Fallback Digital Clock text if numbers.bmp / nums_ex.bmp is missing */
+    if (!numbers_tex) {
+        wsz_add_text_elem_scaled(EVIEW_ALL, ox + 48, oy + 26, 54,
+                                 F_SM, 1.0f, ALIGN_LEFT, pal.text_color, 0, "{elapsed}");
+    }
+
+    /* 5. Original 76x16 Visualizer Box at (24, 43, 76x16) */
+    el = wsz_push_elem(ELEM_VISUALIZER, EVIEW_ALL, ox + 24, oy + 43, 76, 16);
+    if (el) {
+        el->bars         = 16;
+        el->gap          = 1;
+        el->viz_style    = TVIZ_SEGMENTED;
+        el->color        = pal.viscolor[10];
+        el->peak_color   = pal.viscolor[23];
+        el->has_peak     = 1;
+        el->has_vis_grad = 1;
+        for (i = 0; i < 16; i++)
+            el->vis_grad[i] = pal.viscolor[2 + i];
+    }
+
+    /* 6. Song Title Marquee (111, 25, max_w = 152) + kbps (111, 42) + kHz (156, 42) */
+    wsz_add_text_elem_scaled(EVIEW_ALL, ox + 111, oy + 25, 152,
+                             F_SM, 0.75f, ALIGN_LEFT, pal.text_color, 1,
+                             "{track}. {artist} - {title}");
+    wsz_add_text_elem_scaled(EVIEW_ALL, ox + 111, oy + 42, 24,
+                             F_SM, 0.65f, ALIGN_LEFT, pal.text_color, 0,
+                             "{bitrate}");
+    wsz_add_text_elem_scaled(EVIEW_ALL, ox + 156, oy + 42, 18,
+                             F_SM, 0.65f, ALIGN_LEFT, pal.text_color, 0,
+                             "{khz}");
+
+    /* 10. Seekbar (posbar.bmp) at (16, 72, w = 248, h = 10) with 29x10 thumb */
+    el = wsz_push_elem(ELEM_PROGRESS_BAR, EVIEW_ALL, ox + 16, oy + 72, 248, 10);
+    if (el) {
+        el->track_only = 1;
+        el->bg_color   = RGBA(0, 0, 0, 0);
+        el->fill_color = RGBA(0, 0, 0, 0);
+        el->thumb_tex  = thumb_tex;
+        el->thumb_w    = 29;
+        el->thumb_h    = 10;
+    }
+
+    /* 11. 5 Transport Buttons (cbuttons.bmp) at (16, 88, 114x18) @ 1:1 */
+    el = wsz_push_elem(ELEM_STATE_ICON, EVIEW_ALL, ox + 16, oy + 88, 114, 18);
+    if (el) {
+        el->bind        = BIND_PLAYBACK;
+        el->tex_playing = cb_play;
+        el->tex_paused  = cb_pause;
+        el->tex_stopped = cb_stop;
+    }
+
+    /* 12. SHUFFLE button (shufrep.bmp) at (164, 89, 47x15) @ 1:1 */
+    el = wsz_push_elem(ELEM_STATE_ICON, EVIEW_ALL, ox + 164, oy + 89, 47, 15);
+    if (el) {
+        el->bind        = BIND_SHUFFLE;
+        el->tex_playing = shuf_on;
+        el->tex_stopped = shuf_off;
+    }
+
+    /* Fallback large Spectrum Analyzer in Equalizer slot if eqmain.bmp was absent */
+    if (!has_eq_bmp) {
+        el = wsz_push_elem(ELEM_VISUALIZER, EVIEW_ALL,
+                           WSZ_EQ_X + 12, WSZ_EQ_Y + 16, 251, 86);
+        if (el) {
+            el->bars         = 24;
+            el->gap          = 2;
+            el->viz_style    = TVIZ_SEGMENTED;
+            el->color        = pal.viscolor[10];
+            el->peak_color   = pal.viscolor[23];
+            el->has_peak     = 1;
+            el->has_vis_grad = 1;
+            for (i = 0; i < 16; i++)
+                el->vis_grad[i] = pal.viscolor[2 + i];
+        }
+    }
+
+    /* ---------------------------------------------------------------------
+     * Playlist Editor Window Inner Area (x = 292, y = 40, w = 165, h = 154)
+     * --------------------------------------------------------------------- */
+
+    /* View 1 (EVIEW_COVER): Authentic Winamp Playlist Editor track list */
+    el = wsz_push_elem(ELEM_TRACK_LIST, EVIEW_COVER, 292, 40, 165, 154);
+    if (el) {
+        el->rows           = 9;
+        el->face_override  = FACE_WIN95;
+        el->title_font     = F_SM;
+        el->sub_font       = F_SM;
+        el->num_font       = F_SM;
+        el->dur_font       = F_SM;
+        el->color          = pal.pl_normal;
+        el->active_color   = pal.pl_current;
+        el->sel_color      = pal.pl_current;
+        el->dim_color      = pal.pl_normal;
+        el->highlight_none = 0;
+        el->heart_size     = 8;
+        el->floating_notes = 0;
+        el->fade_bottom    = 0;
+        el->scrollbar      = 0;
+    }
+
+    /* View 2 (EVIEW_LYRICS): Synchronized .lrc lyrics inside Playlist Editor window */
+    el = wsz_push_elem(ELEM_LYRICS, EVIEW_LYRICS, 294, 42, 161, 150);
+    if (el) {
+        el->color        = pal.pl_normal;
+        el->active_color = pal.pl_current;
+        el->align        = ALIGN_LEFT;
+        strcpy(el->empty_text, "NO LYRICS (.LRC)");
+    }
+
+    /* View 3 (EVIEW_VIZ): Large Spectrum Visualizer inside Playlist Editor window */
+    el = wsz_push_elem(ELEM_VISUALIZER, EVIEW_VIZ, 294, 44, 161, 146);
+    if (el) {
+        el->bars         = 20;
+        el->gap          = 1;
+        el->viz_style    = TVIZ_SEGMENTED;
+        el->color        = pal.viscolor[10];
+        el->peak_color   = pal.viscolor[23];
+        el->has_peak     = 1;
+        el->has_vis_grad = 1;
+        for (i = 0; i < 16; i++)
+            el->vis_grad[i] = pal.viscolor[2 + i];
+    }
+
+    /* Playlist Bottom Bar time indicator (elapsed/total in bottom-right display box) */
+    wsz_add_text_elem_scaled(EVIEW_ALL, WSZ_PL_X + 122, WSZ_PL_Y + 202, 56,
+                             F_SM, 0.65f, ALIGN_LEFT, pal.pl_normal, 0,
+                             "{elapsed}/{duration}");
+
+    g_json_active = 1;
+    g_wsz_active  = 1;
+    text_set_force_win95(1);
+    image_set_dither(0);
+    theme_json_apply_screen((int)g_app.screen);
+    refresh_app_covers();
+
+    if (is_hot_reload) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "WSZ SKIN: %s (%d TEX)",
+                 g_custom.name, g_tex_count);
+        theme_json_set_toast(msg, 0);
+    }
+    return 0;
+}
+
 int theme_json_load(const char *folder_name, int is_hot_reload)
 {
     char path[512];
@@ -954,12 +2069,15 @@ int theme_json_load(const char *folder_name, int is_hot_reload)
         strcasecmp(folder_name, "Default") == 0 ||
         strcasecmp(folder_name, "DEFAULT") == 0) {
         g_json_active = 0;
-        g_theme = &THEME_TABLE[theme_current()];
+        theme_json_apply_screen((int)g_app.screen);
         refresh_app_covers();
         if (is_hot_reload)
             theme_json_set_toast("THEME: DEFAULT", 0);
         return 0;
     }
+
+    if (is_wsz_file(folder_name))
+        return theme_wsz_load(folder_name, is_hot_reload);
 
     snprintf(path, sizeof(path), "%s/%s/theme.json", g_themes_root, folder_name);
     fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
@@ -1116,6 +2234,72 @@ const char *theme_json_display_name(void)
     return TH.name;
 }
 
+int theme_json_list_count(void)
+{
+    return THEME_COUNT + g_folder_count;
+}
+
+int theme_json_list_current(void)
+{
+    if (g_json_active) {
+        int i, found = -1;
+        for (i = 0; i < g_folder_count; i++) {
+            if (strcasecmp(g_folders[i], g_custom.folder) == 0) {
+                found = i;
+                break;
+            }
+        }
+        return (found >= 0) ? (1 + found) : 0;
+    } else {
+        int b = (int)theme_current();
+        if (b == 0) return 0;
+        return g_folder_count + b;
+    }
+}
+
+void theme_json_list_item(int idx, char *out_name, int namesz, int *out_is_custom)
+{
+    int total = THEME_COUNT + g_folder_count;
+    if (out_name && namesz > 0) out_name[0] = '\0';
+    if (out_is_custom) *out_is_custom = 0;
+    if (idx < 0 || idx >= total) return;
+
+    if (idx == 0) {
+        if (out_name && namesz > 0)
+            snprintf(out_name, (size_t)namesz, "DEFAULT (%s)", THEME_TABLE[0].name);
+    } else if (idx <= g_folder_count) {
+        int f = idx - 1;
+        if (out_is_custom)
+            *out_is_custom = is_wsz_file(g_folders[f]) ? 2 : 1;
+        if (out_name && namesz > 0)
+            snprintf(out_name, (size_t)namesz, "%s",
+                     g_folder_names[f][0] ? g_folder_names[f] : g_folders[f]);
+    } else {
+        int b = idx - g_folder_count;
+        if (out_name && namesz > 0)
+            snprintf(out_name, (size_t)namesz, "%s", THEME_TABLE[b].name);
+    }
+}
+
+void theme_json_list_select(int idx)
+{
+    int total = THEME_COUNT + g_folder_count;
+    if (idx < 0 || idx >= total) return;
+
+    if (idx == 0) {
+        theme_json_unload();
+        theme_set(THEME_PAPER);
+        refresh_app_covers();
+    } else if (idx <= g_folder_count) {
+        theme_json_load(g_folders[idx - 1], 0);
+    } else {
+        int b = idx - g_folder_count;
+        theme_json_unload();
+        theme_set((ThemeId)b);
+        refresh_app_covers();
+    }
+}
+
 void theme_json_cycle(int dir)
 {
     /* Unified cycle order:
@@ -1126,40 +2310,15 @@ void theme_json_cycle(int dir)
     int total, cur, next;
 
     theme_json_scan();
-    total = THEME_COUNT + g_folder_count;
+    total = theme_json_list_count();
     if (total <= 1) return;
 
-    if (g_json_active) {
-        int i, found = -1;
-        for (i = 0; i < g_folder_count; i++) {
-            if (strcasecmp(g_folders[i], g_custom.folder) == 0) {
-                found = i;
-                break;
-            }
-        }
-        cur = (found >= 0) ? (1 + found) : 0;
-    } else {
-        int b = (int)theme_current();
-        if (b == 0) cur = 0;
-        else        cur = g_folder_count + b;
-    }
-
+    cur = theme_json_list_current();
     if (dir == 0) dir = 1;
     next = (cur + dir) % total;
     if (next < 0) next += total;
 
-    if (next == 0) {
-        theme_json_unload();
-        theme_set(THEME_PAPER);
-        refresh_app_covers();
-    } else if (next <= g_folder_count) {
-        theme_json_load(g_folders[next - 1], 0);
-    } else {
-        int b = next - g_folder_count;
-        theme_json_unload();
-        theme_set((ThemeId)b);
-        refresh_app_covers();
-    }
+    theme_json_list_select(next);
 }
 
 /* -------------------------------------------------------------------------
@@ -1173,18 +2332,44 @@ static const ThemeScreenCfg *cfg_for_screen(int screen_id)
     return &g_custom.lib_cfg;
 }
 
+static const Texture *g_auto_acc_tex   = NULL;
+static unsigned int   g_auto_acc_sig   = 0;
+static unsigned int   g_auto_acc_bg    = 0;
+static unsigned int   g_auto_acc_color = 0;
+static int            g_auto_acc_valid = 0;
+
 void theme_json_apply_screen(int screen_id)
 {
-    const ThemeScreenCfg *cfg;
+    const Theme *base;
     g_cur_screen = screen_id;
-    if (!g_json_active) return;
 
-    cfg = cfg_for_screen(screen_id);
-    g_theme = &cfg->mapped_theme;
-    if (screen_id == SCREEN_NOWPLAYING)
-        image_set_dither(g_custom.np_album_dither);
-    else
-        image_set_dither(cfg->dither_covers);
+    if (g_json_active) {
+        const ThemeScreenCfg *cfg = cfg_for_screen(screen_id);
+        base = &cfg->mapped_theme;
+        if (screen_id == SCREEN_NOWPLAYING)
+            image_set_dither(g_custom.np_album_dither);
+        else
+            image_set_dither(cfg->dither_covers);
+    } else {
+        base = &THEME_TABLE[theme_current()];
+    }
+
+    if (theme_accent_mode() == ACCENT_AUTO_COVER) {
+        Texture *cov = app_active_cover_for_screen(screen_id);
+        if (cov) {
+            unsigned int sig = image_texture_sig(cov);
+            if (cov != g_auto_acc_tex || sig != g_auto_acc_sig || base->bg != g_auto_acc_bg) {
+                g_auto_acc_color = image_extract_accent_color(cov, base->bg, base->accent);
+                g_auto_acc_tex   = cov;
+                g_auto_acc_sig   = sig;
+                g_auto_acc_bg    = base->bg;
+                g_auto_acc_valid = 1;
+            }
+        }
+        theme_apply_override(base, g_auto_acc_color, g_auto_acc_valid);
+    } else {
+        theme_apply_override(base, 0u, 0);
+    }
 }
 
 int theme_json_draw_background(int screen_id)
@@ -1194,9 +2379,21 @@ int theme_json_draw_background(int screen_id)
 
     cfg = cfg_for_screen(screen_id);
     gfx_quad(0, 0, SCR_W, SCR_H, cfg->bg_color);
-    if (cfg->bg_tex)
-        gfx_blit(cfg->bg_tex, 0, 0, SCR_W, SCR_H, 0xFFFFFFFFu);
+    if (cfg->bg_tex) {
+        if (g_wsz_active)
+            gfx_blit_nn(cfg->bg_tex, 0, 0, SCR_W, SCR_H, 0xFFFFFFFFu);
+        else
+            gfx_blit(cfg->bg_tex, 0, 0, SCR_W, SCR_H, 0xFFFFFFFFu);
+    }
     return 1;
+}
+
+int theme_json_screen_has_bg_tex(int screen_id)
+{
+    const ThemeScreenCfg *cfg;
+    if (!g_json_active) return 0;
+    cfg = cfg_for_screen(screen_id);
+    return (cfg && cfg->bg_tex != NULL) ? 1 : 0;
 }
 
 int theme_json_header_colors(unsigned int *out_bg, unsigned int *out_text)
@@ -1215,6 +2412,21 @@ int theme_json_header_colors(unsigned int *out_bg, unsigned int *out_text)
 int theme_json_has_nowplaying(void)
 {
     return g_json_active && g_custom.np_elem_count > 0;
+}
+
+int theme_json_has_track_list(void)
+{
+    int i;
+    if (!g_json_active) return 0;
+    for (i = 0; i < g_custom.np_elem_count; i++) {
+        const ThemeElement *el = &g_custom.np_elems[i];
+        if (el->type != ELEM_TRACK_LIST) continue;
+        if (el->view == EVIEW_COVER  && g_app.np_view != NP_VIEW_COVER)  continue;
+        if (el->view == EVIEW_LYRICS && g_app.np_view != NP_VIEW_LYRICS) continue;
+        if (el->view == EVIEW_VIZ    && g_app.np_view != NP_VIEW_VIZ)    continue;
+        return 1;
+    }
+    return 0;
 }
 
 int theme_json_np_dither(void)
@@ -1285,8 +2497,16 @@ static void expand_text_placeholders(const char *tmpl, char *out, int outsz)
                 } else if (strcasecmp(key, "track_total") == 0 ||
                            strcasecmp(key, "total_tracks") == 0 ||
                            strcasecmp(key, "track_count") == 0) {
-                    snprintf(val, sizeof(val), "%02d", r ? r->track_count : 0);
-                } else if (strcasecmp(key, "elapsed") == 0 ||
+                    if (g_app.repeat_mode != REPEAT_OFF &&
+                        !strstr(tmpl, "{repeat") && !strstr(tmpl, "{rep}")) {
+                        snprintf(val, sizeof(val), "%02d %s",
+                                 r ? r->track_count : 0,
+                                 g_app.repeat_mode == REPEAT_ONE ? "REP 1" : "REP");
+                    } else {
+                        snprintf(val, sizeof(val), "%02d", r ? r->track_count : 0);
+                    }
+                } else if (strcasecmp(key, " elapsed") == 0 ||
+                           strcasecmp(key, "elapsed") == 0 ||
                            strcasecmp(key, "time_elapsed") == 0) {
                     strncpy(val, el, sizeof(val) - 1);
                 } else if (strcasecmp(key, "duration") == 0 ||
@@ -1345,6 +2565,7 @@ static void expand_text_placeholders(const char *tmpl, char *out, int outsz)
                     else
                         snprintf(sr_buf, sizeof(sr_buf), "%.1fK", (float)sr / 1000.0f);
                     if (bd > 0 && (strcasecmp(cdc, "FLAC") == 0 ||
+                                   strcasecmp(cdc, "ALAC") == 0 ||
                                    strcasecmp(cdc, "WAV") == 0 || bd >= 24))
                         snprintf(val, sizeof(val), "%s %dB/%s", cdc, bd, sr_buf);
                     else
@@ -1370,6 +2591,17 @@ static void expand_text_placeholders(const char *tmpl, char *out, int outsz)
                     strncpy(val, clk, sizeof(val) - 1);
                 } else if (strcasecmp(key, "shuffle") == 0) {
                     strcpy(val, g_app.shuffle ? "SHUF" : "");
+                } else if (strcasecmp(key, "repeat") == 0 ||
+                           strcasecmp(key, "rep") == 0) {
+                    if (g_app.repeat_mode == REPEAT_ONE)
+                        strcpy(val, "REP 1");
+                    else if (g_app.repeat_mode == REPEAT_ALL)
+                        strcpy(val, "REP");
+                    else
+                        val[0] = '\0';
+                } else if (strcasecmp(key, "eq") == 0 ||
+                           strcasecmp(key, "sound") == 0) {
+                    strncpy(val, audio_eq_name(), sizeof(val) - 1);
                 } else if (strcasecmp(key, "favorite") == 0 ||
                            strcasecmp(key, "fav") == 0 ||
                            strcasecmp(key, "fav_icon") == 0) {
@@ -1612,6 +2844,10 @@ static void render_elem_text(ThemeElement *el, float dt)
     if (box_x < 0) box_x = 0;
 
     if (tw <= maxw) {
+        if (el->shadow) {
+            unsigned int scol = RGBA(0, 0, 0, (int)(((el->color >> 24) & 0xFFu) * 0.65f));
+            draw_text_at_scale(el->font, draw_x + 1, el->y + 1, scol, expanded, el->scale);
+        }
         draw_text_at_scale(el->font, draw_x, el->y, el->color, expanded, el->scale);
         text_set_face(saved_face);
         return;
@@ -1631,14 +2867,26 @@ static void render_elem_text(ThemeElement *el, float dt)
         else if (t < 2.0f * hold + travel) off = overflow;
         else                        off = overflow - (int)((t - 2.0f * hold - travel) * speed);
 
-        gfx_clip(box_x, el->y, maxw, ch + 2);
+        gfx_clip(box_x, el->y, maxw, ch + 3);
+        if (el->shadow) {
+            unsigned int scol = RGBA(0, 0, 0, (int)(((el->color >> 24) & 0xFFu) * 0.65f));
+            draw_text_at_scale(el->font, box_x - off + 1, el->y + 1, scol, expanded, el->scale);
+        }
         draw_text_at_scale(el->font, box_x - off, el->y, el->color, expanded, el->scale);
         gfx_clip_reset();
     } else {
         if (fabsf(el->scale - 1.0f) < 0.01f && el->align == ALIGN_LEFT) {
+            if (el->shadow) {
+                unsigned int scol = RGBA(0, 0, 0, (int)(((el->color >> 24) & 0xFFu) * 0.65f));
+                text_put_clip(el->font, box_x + 1, el->y + 1, scol, expanded, maxw);
+            }
             text_put_clip(el->font, box_x, el->y, el->color, expanded, maxw);
         } else {
-            gfx_clip(box_x, el->y, maxw, ch + 2);
+            gfx_clip(box_x, el->y, maxw, ch + 3);
+            if (el->shadow) {
+                unsigned int scol = RGBA(0, 0, 0, (int)(((el->color >> 24) & 0xFFu) * 0.65f));
+                draw_text_at_scale(el->font, box_x + 1, el->y + 1, scol, expanded, el->scale);
+            }
             draw_text_at_scale(el->font, box_x, el->y, el->color, expanded, el->scale);
             gfx_clip_reset();
         }
@@ -1650,6 +2898,9 @@ static void render_elem_progress(const ThemeElement *el)
 {
     int total_ms = audio_total_sec() * 1000;
     float prog, cx, cy;
+    int ovr = (theme_accent_mode() != ACCENT_DEFAULT);
+    unsigned int fill_col  = ovr ? TH.accent : el->fill_color;
+    unsigned int thumb_col = ovr ? TH.accent : el->thumb_color;
 
     if (g_app.scrub_dir != 0)
         prog = (total_ms > 0) ? (g_app.scrub_ms / (float)total_ms) : 0.0f;
@@ -1663,7 +2914,7 @@ static void render_elem_progress(const ThemeElement *el)
         if (el->pbar_style == PBAR_ASCII) {
             int cells = el->w / font_cw(F_SM);
             if (cells > 0)
-                ui_meter(F_SM, el->x, el->y, cells, prog, el->fill_color, el->bg_color);
+                ui_meter(F_SM, el->x, el->y, cells, prog, fill_col, el->bg_color);
             return;
         }
 
@@ -1677,7 +2928,7 @@ static void render_elem_progress(const ThemeElement *el)
                 int sw = (sx + 4 <= el->x + el->w) ? 4 : (el->x + el->w - sx);
                 if (sw > 0)
                     gfx_quad((float)sx, (float)el->y, (float)sw, (float)el->h,
-                             (i < active) ? el->fill_color : el->bg_color);
+                             (i < active) ? fill_col : el->bg_color);
             }
         } else if (el->rounded) {
             float r  = (float)el->h * 0.5f;
@@ -1685,14 +2936,14 @@ static void render_elem_progress(const ThemeElement *el)
             if ((el->bg_color >> 24) > 0)
                 tj_rrect((float)el->x, (float)el->y, (float)el->w, (float)el->h,
                          r, el->bg_color);
-            if (fw > 0.5f && (el->fill_color >> 24) > 0) {
+            if (fw > 0.5f && (fill_col >> 24) > 0) {
                 if (fw >= (float)el->h) {
                     tj_rrect((float)el->x, (float)el->y, fw, (float)el->h,
-                             r, el->fill_color);
+                             r, fill_col);
                 } else {
                     gfx_clip(el->x, el->y, (int)(fw + 0.5f), el->h);
                     tj_rrect((float)el->x, (float)el->y, (float)el->h, (float)el->h,
-                             r, el->fill_color);
+                             r, fill_col);
                     gfx_clip_reset();
                 }
             }
@@ -1700,8 +2951,8 @@ static void render_elem_progress(const ThemeElement *el)
             float fw = (float)el->w * prog;
             if ((el->bg_color >> 24) > 0)
                 gfx_quad((float)el->x, (float)el->y, (float)el->w, (float)el->h, el->bg_color);
-            if (fw > 0.5f && (el->fill_color >> 24) > 0)
-                gfx_quad((float)el->x, (float)el->y, fw, (float)el->h, el->fill_color);
+            if (fw > 0.5f && (fill_col >> 24) > 0)
+                gfx_quad((float)el->x, (float)el->y, fw, (float)el->h, fill_col);
         }
 
         if (el->has_border && (el->border_color >> 24) > 0) {
@@ -1722,11 +2973,18 @@ static void render_elem_progress(const ThemeElement *el)
     if (el->thumb_tex) {
         int tw = (el->thumb_w > 0) ? el->thumb_w : el->thumb_tex->w;
         int th = (el->thumb_h > 0) ? el->thumb_h : el->thumb_tex->h;
-        float tx = floorf(cx - (float)tw * 0.5f + 0.5f);
-        float ty = floorf(cy - (float)th * 0.5f + 0.5f);
-        gfx_blit(el->thumb_tex, tx, ty, (float)tw, (float)th, 0xFFFFFFFFu);
-    } else if (el->thumb_radius > 0 && (el->thumb_color >> 24) > 0) {
-        tj_disc(cx, cy, (float)el->thumb_radius, el->thumb_color);
+        if (g_wsz_active) {
+            int span = (el->w > tw) ? (el->w - tw) : 0;
+            float tx = floorf((float)el->x + (float)span * prog + 0.5f);
+            float ty = (float)el->y;
+            gfx_blit_nn(el->thumb_tex, tx, ty, (float)tw, (float)th, 0xFFFFFFFFu);
+        } else {
+            float tx = floorf(cx - (float)tw * 0.5f + 0.5f);
+            float ty = floorf(cy - (float)th * 0.5f + 0.5f);
+            gfx_blit(el->thumb_tex, tx, ty, (float)tw, (float)th, 0xFFFFFFFFu);
+        }
+    } else if (el->thumb_radius > 0 && (thumb_col >> 24) > 0) {
+        tj_disc(cx, cy, (float)el->thumb_radius, thumb_col);
     }
 }
 
@@ -1811,33 +3069,45 @@ static void render_elem_visualizer(ThemeElement *el, float dt)
         if (el->viz_style == TVIZ_WAVE) {
             float cy = (float)el->y + (float)el->h * 0.5f;
             float hh = bh * 0.5f;
+            unsigned int bcol = (theme_accent_mode() != ACCENT_DEFAULT) ? TH.accent : el->color;
             if (hh < 1.0f) hh = 1.0f;
-            gfx_quad(bx, cy - hh, bar_w, hh * 2.0f, el->color);
+            gfx_quad(bx, cy - hh, bar_w, hh * 2.0f, bcol);
         } else if (el->viz_style == TVIZ_SEGMENTED) {
-            /* Segmented LED column: 2px high blocks with 1px horizontal spacing */
-            int seg_pitch = 3;
-            int seg_h     = 2;
+            /* Segmented LED column: 1px pitch for compact 76x16 Winamp box, else 2px high blocks */
+            int seg_pitch = (el->h <= 20) ? 1 : 3;
+            int seg_h     = (el->h <= 20) ? 1 : 2;
             int total_seg = el->h / seg_pitch;
             int lit_seg   = (int)(cur * (float)total_seg + 0.5f);
             int s;
+            int ovr = (theme_accent_mode() != ACCENT_DEFAULT);
             if (playing && lit_seg < 1) lit_seg = 1;
             if (lit_seg > total_seg)    lit_seg = total_seg;
             for (s = 0; s < lit_seg; s++) {
-                float sy = (float)(el->y + el->h) - (float)(s + 1) * (float)seg_pitch + 1.0f;
-                gfx_quad(bx, sy, bar_w, (float)seg_h, el->color);
+                float sy = (float)(el->y + el->h) - (float)(s + 1) * (float)seg_pitch +
+                           ((seg_pitch > seg_h) ? 1.0f : 0.0f);
+                unsigned int scol = ovr ? TH.accent : el->color;
+                if (!ovr && el->has_vis_grad && total_seg > 0) {
+                    int gi = 15 - (s * 15) / (total_seg > 1 ? (total_seg - 1) : 1);
+                    if (gi < 0)  gi = 0;
+                    if (gi > 15) gi = 15;
+                    scol = el->vis_grad[gi];
+                }
+                gfx_quad(bx, sy, bar_w, (float)seg_h, scol);
             }
             if (el->has_peak && el->peak_val[i] > 0.02f) {
                 int p_seg = (int)(el->peak_val[i] * (float)total_seg + 0.5f);
                 if (p_seg >= total_seg) p_seg = total_seg;
                 if (p_seg > 0) {
-                    float py = (float)(el->y + el->h) - (float)p_seg * (float)seg_pitch + 1.0f;
+                    float py = (float)(el->y + el->h) - (float)p_seg * (float)seg_pitch +
+                               ((seg_pitch > seg_h) ? 1.0f : 0.0f);
                     if (py < (float)el->y) py = (float)el->y;
                     gfx_quad(bx, py, bar_w, (float)seg_h, el->peak_color);
                 }
             }
         } else {
+            unsigned int bcol = (theme_accent_mode() != ACCENT_DEFAULT) ? TH.accent : el->color;
             if (bh >= 1.0f)
-                gfx_quad(bx, by, bar_w, bh, el->color);
+                gfx_quad(bx, by, bar_w, bh, bcol);
             if (el->has_peak && el->peak_val[i] > 0.02f) {
                 float py = (float)(el->y + el->h) - el->peak_val[i] * (float)el->h - 2.0f;
                 if (py < (float)el->y) py = (float)el->y;
@@ -1866,7 +3136,10 @@ static void render_elem_state_icon(const ThemeElement *el)
     }
 
     if (t) {
-        gfx_blit(t, (float)el->x, (float)el->y, (float)el->w, (float)el->h, 0xFFFFFFFFu);
+        if (g_wsz_active)
+            gfx_blit_nn(t, (float)el->x, (float)el->y, (float)el->w, (float)el->h, 0xFFFFFFFFu);
+        else
+            gfx_blit(t, (float)el->x, (float)el->y, (float)el->w, (float)el->h, 0xFFFFFFFFu);
         return;
     }
 
@@ -1975,11 +3248,14 @@ static void render_elem_lyrics(const ThemeElement *el)
 
     ar = wrap_lyric_line(g_app.lyrics.lines[active].text, el->w, rows);
     cur_y = el->y;
-    for (k = 0; k < ar; k++) {
-        if (cur_y + font_ch(F_SM) <= el->y + el->h)
-            put_lyric_aligned(el->x, cur_y, el->w, el->align,
-                              el->active_color, rows[k]);
-        cur_y += line_h;
+    {
+        unsigned int act_col = (theme_accent_mode() != ACCENT_DEFAULT) ? TH.accent : el->active_color;
+        for (k = 0; k < ar; k++) {
+            if (cur_y + font_ch(F_SM) <= el->y + el->h)
+                put_lyric_aligned(el->x, cur_y, el->w, el->align,
+                                  act_col, rows[k]);
+            cur_y += line_h;
+        }
     }
 
     for (i = active + 1; i < g_app.lyrics.count && cur_y + font_ch(F_SM) <= el->y + el->h; i++) {
@@ -2013,8 +3289,9 @@ static void render_elem_page_dots(const ThemeElement *el)
         float cy = (float)el->y;
         if (i == active) {
             /* Active dot (•): subtle outer ring + solid dark core */
+            unsigned int act_col = (theme_accent_mode() != ACCENT_DEFAULT) ? TH.accent : el->active_color;
             tj_disc(cx, cy, r + 0.8f, el->color);
-            tj_disc(cx, cy, r - 0.3f, el->active_color);
+            tj_disc(cx, cy, r - 0.3f, act_col);
         } else {
             /* Inactive dot (o): ring in el->color with light inner hole */
             tj_disc(cx, cy, r + 0.4f, el->color);
@@ -2022,6 +3299,329 @@ static void render_elem_page_dots(const ThemeElement *el)
                 tj_disc(cx, cy, r * 0.45f, RGBA(255, 255, 255, 235));
         }
     }
+}
+
+static void update_spin_angle(ThemeElement *el, float dt)
+{
+    AudioState st = audio_state();
+    if (el->spin_when_playing) {
+        if (st == AUDIO_PLAYING)
+            el->spin_angle += (el->spin_rpm / 60.0f) * 6.2831853f * dt;
+        else if (st == AUDIO_STOPPED)
+            el->spin_angle = 0.0f;
+    } else {
+        el->spin_angle += (el->spin_rpm / 60.0f) * 6.2831853f * dt;
+    }
+    if (el->spin_angle >= 6.2831853f)
+        el->spin_angle = fmodf(el->spin_angle, 6.2831853f);
+}
+
+static void draw_heart_icon(int x, int y, int sz, int filled, unsigned int col)
+{
+    static const unsigned short heart_fill_8[8] = {
+        0x0C6, 0x1FF, 0x1FF, 0x1FF, 0x0FE, 0x07C, 0x038, 0x010
+    };
+    static const unsigned short heart_out_8[8] = {
+        0x0C6, 0x129, 0x101, 0x101, 0x082, 0x044, 0x028, 0x010
+    };
+    static const unsigned short heart_fill_11[10] = {
+        0x1CE, 0x3FF, 0x7FF, 0x7FF, 0x3FE, 0x3FE, 0x1FC, 0x0F8, 0x070, 0x020
+    };
+    static const unsigned short heart_out_11[10] = {
+        0x1CE, 0x231, 0x401, 0x401, 0x202, 0x202, 0x104, 0x088, 0x050, 0x020
+    };
+    int r, c;
+    if (sz >= 10) {
+        const unsigned short *rows = filled ? heart_fill_11 : heart_out_11;
+        for (r = 0; r < 10; r++) {
+            for (c = 0; c < 11; c++) {
+                if (rows[r] & (1u << (10 - c)))
+                    gfx_quad((float)(x + c), (float)(y + r), 1.0f, 1.0f, col);
+            }
+        }
+    } else {
+        const unsigned short *rows = filled ? heart_fill_8 : heart_out_8;
+        for (r = 0; r < 8; r++) {
+            for (c = 0; c < 9; c++) {
+                if (rows[r] & (1u << (8 - c)))
+                    gfx_quad((float)(x + c), (float)(y + r), 1.0f, 1.0f, col);
+            }
+        }
+    }
+}
+
+static void draw_speaker_icon(int x, int y, unsigned int col)
+{
+    static const unsigned short spk_rows[9] = {
+        0x022, /* . . . # . . . # . */
+        0x069, /* . . # # . # . . # */
+        0x1EA, /* . # # # # . # . # */
+        0x1EA, /* . # # # # . # . # */
+        0x1EA, /* . # # # # . # . # */
+        0x1EA, /* . # # # # . # . # */
+        0x1EA, /* . # # # # . # . # */
+        0x069, /* . . # # . # . . # */
+        0x022  /* . . . # . . . # . */
+    };
+    int r, c;
+    unsigned int glow_col = RGBA(247, 200, 115, (int)(((col >> 24) & 0xFFu) * 0.20f));
+    tj_disc((float)(x + 4), (float)(y + 4), 5.0f, glow_col);
+    for (r = 0; r < 9; r++) {
+        for (c = 0; c < 9; c++) {
+            if (spk_rows[r] & (1u << (8 - c)))
+                gfx_quad((float)(x + c), (float)(y + r), 1.0f, 1.0f, col);
+        }
+    }
+}
+
+static void draw_floating_note_glyph(int x, int y, int kind, unsigned int col)
+{
+    unsigned int glow_col = RGBA(247, 200, 115, (int)(((col >> 24) & 0xFFu) * 0.22f));
+    tj_disc((float)(x + 2), (float)(y + 4), 3.4f, glow_col);
+    if (kind == 0) {
+        /* Single eighth note ♪ */
+        gfx_quad((float)x,       (float)(y + 5), 3.0f, 2.0f, col);
+        gfx_quad((float)(x + 1), (float)(y + 4), 2.0f, 2.0f, col);
+        gfx_quad((float)(x + 2), (float)y,       1.0f, 5.0f, col);
+        gfx_quad((float)(x + 3), (float)(y + 1), 1.0f, 1.0f, col);
+        gfx_quad((float)(x + 4), (float)(y + 2), 1.0f, 1.0f, col);
+    } else {
+        /* Small beamed / tilted note ♫ */
+        gfx_quad((float)x,       (float)(y + 5), 2.0f, 2.0f, col);
+        gfx_quad((float)(x + 1), (float)(y + 1), 1.0f, 5.0f, col);
+        gfx_quad((float)(x + 1), (float)y,       4.0f, 1.0f, col);
+        gfx_quad((float)(x + 4), (float)y,       1.0f, 5.0f, col);
+        gfx_quad((float)(x + 3), (float)(y + 4), 2.0f, 2.0f, col);
+    }
+}
+
+static void render_elem_track_list(const ThemeElement *el)
+{
+    Record *rec = g_app.play_rec;
+    int rows, row_h, cur, play_idx, top, i;
+    int num_w = 18;
+    int h_sz  = (el->heart_size > 0) ? el->heart_size : 8;
+    int sb_pad = (el->scrollbar && rec && rec->track_count > 0) ? 7 : 0;
+    int heart_w = (h_sz >= 10) ? (18 + sb_pad) : (13 + sb_pad);
+    int dur_w = 34;
+    FontFace saved_face = text_current_face();
+    Font tf = el->title_font;
+    Font sf = el->sub_font;
+    Font nf = el->num_font;
+    Font df = el->dur_font;
+    int playing_now = (audio_state() == AUDIO_PLAYING);
+
+    if (!rec || rec->track_count <= 0 || el->w <= 0 || el->h <= 0)
+        return;
+
+    if (el->face_override >= 0)
+        text_set_face((FontFace)el->face_override);
+
+    rows = (el->rows > 0) ? el->rows : 7;
+    row_h = el->h / rows;
+    if (row_h < 14) row_h = 14;
+
+    play_idx = g_app.np_index;
+    if (play_idx < 0) play_idx = 0;
+    if (play_idx >= rec->track_count) play_idx = rec->track_count - 1;
+
+    cur = g_app.np_queue_open ? g_app.np_queue_sel : play_idx;
+    if (cur < 0) cur = 0;
+    if (cur >= rec->track_count) cur = rec->track_count - 1;
+
+    top = 0;
+    if (rec->track_count > rows) {
+        top = cur - rows / 2;
+        if (top < 0) top = 0;
+        if (top + rows > rec->track_count)
+            top = rec->track_count - rows;
+    }
+
+    gfx_clip(el->x, el->y, el->w, el->h);
+
+    if (g_wsz_active) {
+        /* Authentic Winamp 2.x Playlist Editor single-line rows (Normal, Current, SelectedBG) */
+        for (i = 0; i < rows; i++) {
+            int idx = top + i;
+            int ry  = el->y + i * row_h;
+            int is_playing = (idx == play_idx);
+            int is_sel     = g_app.np_queue_open ? (idx == cur) : is_playing;
+            const Track *t;
+            char line_buf[160], dur_buf[12];
+            unsigned int row_col;
+            int ty = ry + (row_h - font_ch(F_SM)) / 2;
+            int fav;
+
+            if (idx >= rec->track_count) break;
+            t = &rec->tracks[idx];
+
+            if (is_sel) {
+                unsigned int sbg = g_custom.wsz_sel_bg ? g_custom.wsz_sel_bg : RGBA(0, 0, 198, 255);
+                gfx_quad((float)el->x, (float)ry, (float)el->w, (float)row_h, sbg);
+            }
+
+            row_col = is_playing ? el->active_color : el->color;
+            fav     = favorites_contains(t->path);
+            snprintf(line_buf, sizeof(line_buf), "%d.%s%s",
+                     t->track_no > 0 ? t->track_no : (idx + 1),
+                     fav ? "*" : " ",
+                     t->title[0] ? t->title : "Unknown");
+            fmt_time(dur_buf, sizeof(dur_buf), t->duration_sec);
+
+            text_put_clip(F_SM, el->x + 3, ty, row_col, line_buf, el->w - 36);
+            text_put_right(F_SM, el->x + el->w - 3, ty, row_col, dur_buf);
+        }
+
+        gfx_clip_reset();
+        text_set_face(saved_face);
+        return;
+    }
+
+    for (i = 0; i < rows; i++) {
+        int idx = top + i;
+        int ry = el->y + i * row_h;
+        int is_playing = (idx == play_idx);
+        int is_sel = (g_app.np_queue_open && idx == cur);
+        const Track *t;
+        char num_buf[12], dur_buf[12];
+        float row_fade = (el->fade_bottom && i == rows - 1 && rec->track_count > rows) ? 0.42f : 1.0f;
+        int ovr = (theme_accent_mode() != ACCENT_DEFAULT);
+        unsigned int act_col   = ovr ? TH.accent : el->active_color;
+        unsigned int sel_col   = ovr ? TH.accent : el->sel_color;
+        unsigned int title_col = is_sel ? sel_col : (is_playing ? act_col : el->color);
+        unsigned int sub_col   = is_sel ? sel_col : (is_playing ? act_col : el->dim_color);
+        unsigned int dur_col   = is_sel ? sel_col : (is_playing ? act_col :
+                                 (el->highlight_none ? el->color : el->dim_color));
+        int title_x = el->x + num_w;
+        int dur_x_right = el->x + el->w - heart_w - ((h_sz >= 10) ? 4 : 0);
+        int title_max_w = dur_x_right - dur_w - title_x - 4;
+        int fav;
+        int title_y = ry + (el->highlight_none ? 1 : 2);
+        int sub_y   = ry + (el->highlight_none ? 15 : 14);
+        int mid_y   = ry + (row_h - font_ch(nf)) / 2;
+        int dur_y   = el->highlight_none ? (ry + (row_h - font_ch(df)) / 2 - 1) : (ry + 2);
+        int heart_y = (h_sz >= 10) ? (ry + (row_h - 10) / 2) : (ry + 4);
+        int heart_x = el->x + el->w - sb_pad - ((h_sz >= 10) ? 13 : 10);
+
+        if (idx >= rec->track_count) break;
+        t = &rec->tracks[idx];
+
+        if (row_fade < 0.99f) {
+            title_col = tj_scale_alpha(title_col, row_fade);
+            sub_col   = tj_scale_alpha(sub_col,   row_fade);
+            dur_col   = tj_scale_alpha(dur_col,   row_fade);
+        }
+
+        if (!el->highlight_none) {
+            if (is_sel) {
+                unsigned int bg = (sel_col & 0x00FFFFFFu) | (46u << 24);
+                gfx_quad((float)el->x, (float)ry, (float)el->w, (float)(row_h - 2), bg);
+                gfx_quad((float)el->x, (float)ry, 2.0f, (float)(row_h - 2), sel_col);
+            } else if (is_playing) {
+                gfx_quad((float)el->x, (float)ry, (float)el->w, (float)(row_h - 2),
+                         RGBA(0xF7, 0xD4, 0x88, 18));
+            }
+        } else if (is_sel && !is_playing) {
+            gfx_quad((float)el->x, (float)(ry + 2), 1.5f, (float)(row_h - 6),
+                     tj_scale_alpha(sel_col, 0.75f));
+        }
+
+        if (is_playing) {
+            unsigned int pcol = is_sel ? sel_col : act_col;
+            if (row_fade < 0.99f) pcol = tj_scale_alpha(pcol, row_fade);
+            if (el->highlight_none) {
+                draw_speaker_icon(el->x + 3, ry + (row_h - 9) / 2, pcol);
+            } else {
+                int px = el->x + 5;
+                int py = ry + 4;
+                gfx_quad((float)px,     (float)py,     2.0f, 7.0f, pcol);
+                gfx_quad((float)(px+2), (float)(py+1), 2.0f, 5.0f, pcol);
+                gfx_quad((float)(px+4), (float)(py+2), 2.0f, 3.0f, pcol);
+                gfx_quad((float)(px+6), (float)(py+3), 1.0f, 1.0f, pcol);
+            }
+        } else {
+            unsigned int ncol = is_sel ? sel_col : el->dim_color;
+            if (row_fade < 0.99f) ncol = tj_scale_alpha(ncol, row_fade);
+            snprintf(num_buf, sizeof(num_buf), "%d",
+                     t->track_no > 0 ? t->track_no : (idx + 1));
+            text_put(nf, el->x + 4, el->highlight_none ? mid_y : (ry + 2), ncol, num_buf);
+        }
+
+        if (title_max_w > 16) {
+            const char *t_str = t->title[0] ? t->title : "Unknown";
+            if (is_playing && el->highlight_none) {
+                unsigned int gcol = tj_scale_alpha(act_col, 0.22f * row_fade);
+                text_put_clip(tf, title_x + 1, title_y + 1, gcol, t_str, title_max_w);
+            }
+            text_put_clip(tf, title_x, title_y, title_col, t_str, title_max_w);
+        }
+
+        fmt_time(dur_buf, sizeof(dur_buf), t->duration_sec);
+        text_put_right(df, dur_x_right, dur_y, dur_col, dur_buf);
+
+        fav = favorites_contains(t->path);
+        {
+            unsigned int hcol = fav ? (is_sel ? sel_col : act_col) : el->dim_color;
+            if (row_fade < 0.99f) hcol = tj_scale_alpha(hcol, row_fade);
+            draw_heart_icon(heart_x, heart_y, h_sz, fav, hcol);
+        }
+
+        if (row_h >= 24) {
+            int sub_max_w = dur_x_right - dur_w - title_x - 4;
+            const char *artist = t->artist[0] ? t->artist : rec->artist;
+            unsigned int acol = (is_playing && el->highlight_none)
+                                ? tj_scale_alpha(act_col, 0.82f * row_fade)
+                                : tj_scale_alpha(el->dim_color, row_fade);
+            if (artist[0] && sub_max_w > 16)
+                text_put_clip(sf, title_x, sub_y, acol, artist, sub_max_w);
+
+            if (is_playing && el->floating_notes) {
+                int aw = artist[0] ? text_w(sf, artist) : 0;
+                if (aw > sub_max_w) aw = sub_max_w;
+                {
+                    int base_nx = title_x + aw + 8;
+                    int max_nx  = dur_x_right - dur_w - 10;
+                    int k;
+                    float tm = playing_now ? g_app.time : 0.65f;
+                    for (k = 0; k < 3; k++) {
+                        int nx = base_nx + k * 14;
+                        float phase, cyc, dy, wob, al;
+                        unsigned int ncol;
+                        if (nx > max_nx) break;
+                        phase = tm * 0.95f + (float)k * 0.37f;
+                        cyc   = phase - floorf(phase);
+                        dy    = -cyc * 11.0f;
+                        wob   = sinf(tm * 2.8f + (float)k * 2.1f) * 1.6f;
+                        al    = sinf(cyc * 3.14159265f);
+                        if (!playing_now) al = 0.55f;
+                        ncol  = tj_scale_alpha(act_col, al * 0.92f * row_fade);
+                        draw_floating_note_glyph(nx + (int)wob,
+                                                 sub_y + 2 + (int)dy,
+                                                 k & 1, ncol);
+                    }
+                }
+            }
+        }
+    }
+
+    if (el->scrollbar && rec->track_count > rows) {
+        int sb_x = el->x + el->w - 2;
+        int sb_y = el->y + 4;
+        int sb_h = el->h - 8;
+        int thumb_h = (sb_h * rows) / rec->track_count;
+        int max_top = rec->track_count - rows;
+        int thumb_y;
+        if (thumb_h < 18) thumb_h = 18;
+        if (thumb_h > sb_h) thumb_h = sb_h;
+        thumb_y = sb_y + ((sb_h - thumb_h) * top) / (max_top > 0 ? max_top : 1);
+        gfx_quad((float)sb_x, (float)sb_y, 1.0f, (float)sb_h,
+                 tj_scale_alpha(el->dim_color, 0.28f));
+        gfx_quad((float)sb_x, (float)thumb_y, 1.5f, (float)thumb_h,
+                 tj_scale_alpha(el->color, 0.72f));
+    }
+
+    gfx_clip_reset();
+    text_set_face(saved_face);
 }
 
 void theme_json_render_nowplaying(float dt)
@@ -2042,18 +3642,7 @@ void theme_json_render_nowplaying(float dt)
             if (el->tex && el->alpha > 0) {
                 unsigned int tint = RGBA(255, 255, 255, el->alpha);
                 if (el->spin_rpm > 0.0f) {
-                    AudioState st = audio_state();
-                    if (el->spin_when_playing) {
-                        if (st == AUDIO_PLAYING)
-                            el->spin_angle += (el->spin_rpm / 60.0f) * 6.2831853f * dt;
-                        else if (st == AUDIO_STOPPED)
-                            el->spin_angle = 0.0f;
-                    } else {
-                        el->spin_angle += (el->spin_rpm / 60.0f) * 6.2831853f * dt;
-                    }
-                    if (el->spin_angle >= 6.2831853f)
-                        el->spin_angle = fmodf(el->spin_angle, 6.2831853f);
-
+                    update_spin_angle(el, dt);
                     gfx_blit_rot(el->tex,
                                  (float)el->x + (float)el->w * 0.5f,
                                  (float)el->y + (float)el->h * 0.5f,
@@ -2109,9 +3698,12 @@ void theme_json_render_nowplaying(float dt)
                 art = el->fallback_tex;
             if (art) {
                 if (!el->dither && el->radius > 0 && art == g_app.play_tex) {
-                    int tex_r = (el->w > 0)
-                                ? ((el->radius * art->w + el->w / 2) / el->w)
-                                : el->radius;
+                    int art_min = (art->w < art->h) ? art->w : art->h;
+                    int tex_r = el->circle
+                                ? (art_min / 2)
+                                : ((el->w > 0)
+                                   ? ((el->radius * art->w + el->w / 2) / el->w)
+                                   : el->radius);
                     if (tex_r < 1) tex_r = 1;
                     if (g_rounded_play_tex != art || g_rounded_play_rad != tex_r) {
                         image_apply_rounded_corners(art, tex_r);
@@ -2120,7 +3712,11 @@ void theme_json_render_nowplaying(float dt)
                     }
                 }
                 if (el->shadow) {
-                    if (el->radius > 0) {
+                    if (el->circle) {
+                        float r = (float)(el->w < el->h ? el->w : el->h) * 0.5f;
+                        tj_disc((float)el->x + r + 2.0f, (float)el->y + r + 2.0f,
+                                r + 1.0f, RGBA(0, 0, 0, 48));
+                    } else if (el->radius > 0) {
                         float sr = (float)(el->radius + 2);
                         tj_rrect((float)el->x + 5.0f, (float)el->y + 4.0f,
                                  (float)el->w + 2.0f, (float)el->h + 2.0f,
@@ -2147,12 +3743,20 @@ void theme_json_render_nowplaying(float dt)
                                  RGBA(0, 0, 0, 68));
                     }
                 }
-                if (el->dither)
+                if (el->spin_rpm > 0.0f) {
+                    update_spin_angle(el, dt);
+                    gfx_blit_rot(art,
+                                 (float)el->x + (float)el->w * 0.5f,
+                                 (float)el->y + (float)el->h * 0.5f,
+                                 (float)el->w, (float)el->h,
+                                 el->spin_angle, 0xFFFFFFFFu);
+                } else if (el->dither) {
                     gfx_blit_nn(art, (float)el->x, (float)el->y,
                                 (float)el->w, (float)el->h, 0xFFFFFFFFu);
-                else
+                } else {
                     gfx_blit(art, (float)el->x, (float)el->y,
                              (float)el->w, (float)el->h, 0xFFFFFFFFu);
+                }
                 if (el->gloss && !el->dither) {
                     int inset = (el->radius > 2) ? el->radius : 2;
                     if (el->w > inset * 2) {
@@ -2195,8 +3799,36 @@ void theme_json_render_nowplaying(float dt)
             render_elem_page_dots(el);
             break;
 
+        case ELEM_TRACK_LIST:
+            render_elem_track_list(el);
+            break;
+
         default:
             break;
+        }
+    }
+
+    /* Render 1:1 9x13 digital clock digits from numbers.bmp / nums_ex.bmp on Winamp Main Window */
+    if (g_custom.is_wsz && g_custom.wsz_numbers_tex) {
+        static const int dig_rx[4] = { 48, 60, 78, 90 };
+        int disp_sec = (g_app.scrub_dir != 0)
+                       ? ((int)g_app.scrub_ms / 1000)
+                       : audio_elapsed_sec();
+        int mins, secs, digs[4], d;
+        if (disp_sec < 0) disp_sec = 0;
+        mins = (disp_sec / 60) % 100;
+        secs = disp_sec % 60;
+        digs[0] = mins / 10;
+        digs[1] = mins % 10;
+        digs[2] = secs / 10;
+        digs[3] = secs % 10;
+        for (d = 0; d < 4; d++) {
+            int sx = digs[d] * 9;
+            gfx_blit_sub_nn(g_custom.wsz_numbers_tex,
+                            sx, 0, 9, 13,
+                            (float)(WSZ_MAIN_X + dig_rx[d]),
+                            (float)(WSZ_MAIN_Y + 26),
+                            9.0f, 13.0f, 0xFFFFFFFFu);
         }
     }
 

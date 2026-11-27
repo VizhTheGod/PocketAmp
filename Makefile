@@ -5,8 +5,9 @@
 TARGET = 2TUFFwav
 OBJS = $(patsubst %.c,%.o,$(wildcard src/*.c))
 
+PSPDEV_PREFIX = $(shell psp-config --psp-prefix 2>/dev/null)
 INCDIR =
-CFLAGS  = -G0 -O2 -Wall -Wno-format-truncation -fno-strict-aliasing -Isrc
+CFLAGS  = -G0 -O2 -Wall -Wno-format-truncation -fno-strict-aliasing -Isrc -I$(PSPDEV_PREFIX)/include/freetype2
 CXXFLAGS = $(CFLAGS) -fno-exceptions -fno-rtti
 ASFLAGS  = $(CFLAGS)
 
@@ -14,9 +15,9 @@ LIBDIR =
 LDFLAGS =
 # App + portlib (libFLAC/libjpeg/libpng/zlib) libraries first, then SDK stub libs;
 # build.mak appends the base SDK libs last so psp-fixup-imports sees all stubs contiguous.
-PSPDEV_LIBDIR = $(shell psp-config --psp-prefix 2>/dev/null)/lib
+PSPDEV_LIBDIR = $(PSPDEV_PREFIX)/lib
 FLAC_LIBS = -lFLAC $(if $(wildcard $(PSPDEV_LIBDIR)/libogg.a),-logg,)
-LIBS = $(FLAC_LIBS) -ljpeg -lpng16 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsppower
+LIBS = $(FLAC_LIBS) -ljpeg -lpng16 -lfreetype -lbz2 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsppower
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = 2TUFF.wav

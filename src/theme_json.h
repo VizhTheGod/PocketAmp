@@ -22,16 +22,22 @@ const char *theme_json_active_folder(void);
 const char *theme_json_display_name(void);
 
 /* Cycle theme selection (+1 next, -1 prev) across Default, custom JSON themes,
- * and built-in palettes. */
+ * and built-in palettes, or query/select directly by unified list index. */
 void        theme_json_cycle(int dir);
+int         theme_json_list_count(void);
+int         theme_json_list_current(void);
+void        theme_json_list_item(int idx, char *out_name, int namesz, int *out_is_custom);
+void        theme_json_list_select(int idx);
 
 /* Apply per-screen palette & background for SCREEN_LIBRARY / SCREEN_RECORD / SCREEN_NOWPLAYING */
 void        theme_json_apply_screen(int screen_id);
 int         theme_json_draw_background(int screen_id);
+int         theme_json_screen_has_bg_tex(int screen_id);
 int         theme_json_header_colors(unsigned int *out_bg, unsigned int *out_text);
 
 /* Custom Now Playing renderer */
 int         theme_json_has_nowplaying(void);
+int         theme_json_has_track_list(void);
 void        theme_json_render_nowplaying(float dt);
 int         theme_json_np_dither(void);
 int         theme_json_np_radius(void);

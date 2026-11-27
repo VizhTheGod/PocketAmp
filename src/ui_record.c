@@ -67,6 +67,36 @@ static void draw_shuffle(int x, int y, int s, unsigned int c)
     arrow_head(xb, ty, ux, -uy, ah, t, c);
 }
 
+static void draw_repeat(int x, int y, int s, int mode, unsigned int c)
+{
+    float t  = 1.6f;
+    float lx = x + s * 0.08f;
+    float rx = x + s * 0.92f;
+    float ty = y + s * 0.18f;
+    float by = y + s * 0.82f;
+    float my_t = y + s * 0.44f;
+    float my_b = y + s * 0.56f;
+    float ah = s * 0.25f;
+
+    /* Top arrow: left side up + top bar left-to-right + right arrowhead */
+    dab_line(lx, my_t, lx, ty, t, c);
+    dab_line(lx, ty, rx - 1.0f, ty, t, c);
+    arrow_head(rx - 1.0f, ty, 1.0f, 0.0f, ah, t, c);
+
+    /* Bottom arrow: right side down + bottom bar right-to-left + left arrowhead */
+    dab_line(rx, my_b, rx, by, t, c);
+    dab_line(rx, by, lx + 1.0f, by, t, c);
+    arrow_head(lx + 1.0f, by, -1.0f, 0.0f, ah, t, c);
+
+    if (mode == REPEAT_ONE) {
+        int cx = x + s / 2;
+        int cy = y + s / 2;
+        gfx_quad((float)(cx - 1), (float)(cy - 2), 1.0f, 1.0f, c);
+        gfx_quad((float)cx,       (float)(cy - 3), 1.5f, 6.0f, c);
+        gfx_quad((float)(cx - 1), (float)(cy + 2), 3.5f, 1.0f, c);
+    }
+}
+
 void scr_record(void)
 {
     Record *r = g_app.rec;
@@ -93,8 +123,19 @@ void scr_record(void)
     }
 
     if ((HELD(PSP_CTRL_LTRIGGER) && PRESSED(PSP_CTRL_SQUARE)) ||
-        (HELD(PSP_CTRL_SQUARE)   && PRESSED(PSP_CTRL_LTRIGGER)))
+        (HELD(PSP_CTRL_SQUARE)   && PRESSED(PSP_CTRL_LTRIGGER))) {
         g_app.shuffle = !g_app.shuffle;
+        theme_json_set_toast(g_app.shuffle ? "SHUFFLE: ON" : "SHUFFLE: OFF", 0);
+    }
+
+    if ((HELD(PSP_CTRL_RTRIGGER) && PRESSED(PSP_CTRL_SQUARE)) ||
+        (HELD(PSP_CTRL_SQUARE)   && PRESSED(PSP_CTRL_RTRIGGER))) {
+        g_app.repeat_mode = (g_app.repeat_mode + 1) % 3;
+        config_save();
+        theme_json_set_toast(g_app.repeat_mode == REPEAT_ONE ? "REPEAT: ONE" :
+                             g_app.repeat_mode == REPEAT_ALL ? "REPEAT: ALL" :
+                                                               "REPEAT: OFF", 0);
+    }
     if (r->track_count > 0) {
         if (PRESSED(PSP_CTRL_DOWN) && g_app.rec_sel < r->track_count - 1) g_app.rec_sel++;
         if (PRESSED(PSP_CTRL_UP)   && g_app.rec_sel > 0)                  g_app.rec_sel--;
@@ -137,6 +178,9 @@ void scr_record(void)
         snprintf(buf, sizeof(buf), "TRK %02d", r->track_count);
     text_put(F_SM, mx, GY(4), TH.ink_dim, buf);
 
+    draw_repeat(SCR_W - PAD - SHUF_SZ * 2 - 8, GY(4) + (font_ch(F_SM) - SHUF_SZ) / 2,
+                SHUF_SZ, g_app.repeat_mode,
+                (g_app.repeat_mode != REPEAT_OFF) ? TH.accent : TH.ink_mute);
     draw_shuffle(SCR_W - PAD - SHUF_SZ, GY(4) + (font_ch(F_SM) - SHUF_SZ) / 2,
                  SHUF_SZ, g_app.shuffle ? TH.accent : TH.ink_mute);
 

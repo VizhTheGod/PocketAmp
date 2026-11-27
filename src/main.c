@@ -2,6 +2,7 @@
 #include <pspdisplay.h>
 #include <pspctrl.h>
 #include <psppower.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "app.h"
@@ -14,6 +15,10 @@
 #include "config.h"
 #include "metacache.h"
 #include "favorites.h"
+
+#ifndef PSP_CTRL_NOTE
+#define PSP_CTRL_NOTE 0x00800000
+#endif
 
 PSP_MODULE_INFO("2TUFFwav", 0, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
@@ -70,6 +75,7 @@ int main(int argc, char *argv[])
     g_app.preview_for = -1;
 
     theme_json_init(argc > 0 ? argv[0] : 0);
+    gfx_wallpaper_init(argc > 0 ? argv[0] : 0);
     config_init(argc > 0 ? argv[0] : 0);
     config_load();
     metacache_init(argc > 0 ? argv[0] : 0);
@@ -90,6 +96,16 @@ int main(int argc, char *argv[])
         g_held = pad.Buttons;
         g_pressed = g_held & ~g_app.btn_prev;  
         g_app.btn_prev = g_held;
+
+        if (PRESSED(PSP_CTRL_NOTE) ||
+            (HELD(PSP_CTRL_LTRIGGER) && HELD(PSP_CTRL_RTRIGGER) && PRESSED(PSP_CTRL_TRIANGLE))) {
+            char toast[48];
+            g_pressed &= ~(PSP_CTRL_NOTE | PSP_CTRL_TRIANGLE);
+            audio_cycle_eq(+1);
+            config_save();
+            snprintf(toast, sizeof(toast), "SOUND: %s", audio_eq_name());
+            theme_json_set_toast(toast, 0);
+        }
 
         g_app.time += gfx_dt();
         handle_auto_advance();
@@ -119,6 +135,7 @@ int main(int argc, char *argv[])
     favorites_save();
     favorites_free();
     theme_json_shutdown();
+    gfx_wallpaper_shutdown();
     text_shutdown();
     gfx_shutdown();
 

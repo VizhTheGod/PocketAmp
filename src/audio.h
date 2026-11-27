@@ -7,8 +7,23 @@ typedef enum {
     AUDIO_PAUSED
 } AudioState;
 
+typedef enum {
+    EQ_OFF = 0,
+    EQ_HEAVY,
+    EQ_POP,
+    EQ_JAZZ,
+    EQ_UNIQUE,
+    EQ_MEGABASS,
+    EQ_COUNT
+} AudioEqPreset;
+
 int  audio_init(void);
 void audio_shutdown(void);
+
+void        audio_set_eq(int preset);
+int         audio_get_eq(void);
+int         audio_cycle_eq(int dir);
+const char *audio_eq_name(void);
 
 void audio_play_file(const char *path, int total_sec);
 void audio_pause(void);

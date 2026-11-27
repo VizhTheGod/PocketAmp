@@ -15,6 +15,7 @@ typedef enum { MODE_ALBUMS = 0, MODE_PLAYLISTS, MODE_TREES, MODE_COUNT } LibMode
 typedef enum { NP_VIEW_COVER = 0, NP_VIEW_LYRICS, NP_VIEW_VIZ } NpView;
 
 typedef enum { LIBVIEW_LIST = 0, LIBVIEW_SHELF = 1 } LibView;
+typedef enum { REPEAT_OFF = 0, REPEAT_ALL = 1, REPEAT_ONE = 2 } RepeatMode;
 
 typedef struct {
     Library lib;
@@ -50,11 +51,14 @@ typedef struct {
     int        tree_sel[MAX_TREE_DEPTH];
 
     int       shuffle;
+    int       repeat_mode;
 
     NpView    np_view;
     int       viz_style;
     float     lyrics_anim;
     float     viz_anim;
+    int       np_queue_open;
+    int       np_queue_sel;
 #if LYRICS_ENABLED
 
     Lyrics    lyrics;
@@ -63,6 +67,14 @@ typedef struct {
     int       settings_open;
     float     settings_anim;
     int       settings_sel;
+    int       settings_top;
+    float     settings_scroll;
+    int       theme_list_open;
+    int       theme_list_sel;
+    int       theme_list_top;
+    int       wp_list_open;
+    int       wp_list_sel;
+    int       wp_list_top;
 
     int       controls_open;
     float     controls_anim;
@@ -87,6 +99,8 @@ void    libview_set(LibView v);
 
 Record *lib_current_list(int *count);
 void    update_preview(void);
+Texture *ui_library_active_cover(void);
+Texture *app_active_cover_for_screen(int screen_id);
 Texture *app_load_cover(Record *r, int size);
 Texture *app_load_track_cover(const Track *t, int size);
 void    open_record(int index);

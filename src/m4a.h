@@ -23,7 +23,10 @@ int  m4a_decode(short **out_buf, int *out_spc);
 int  m4a_seek_ms(int target_ms);
 
 int  m4a_sample_rate(void);
+int  m4a_source_rate(void);
+int  m4a_bit_depth(void);
 int  m4a_channels(void);
+int  m4a_is_alac(void);
 int  m4a_bitrate_kbps(void);
 int  m4a_duration_sec(void);
 int  m4a_eof(void);

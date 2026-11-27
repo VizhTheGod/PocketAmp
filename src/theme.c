@@ -148,17 +148,111 @@ const Theme THEME_TABLE[THEME_COUNT] = {
 };
 
 const Theme *g_theme = &THEME_TABLE[ACTIVE_THEME];
-static ThemeId g_theme_id = ACTIVE_THEME;
+static ThemeId    g_theme_id    = ACTIVE_THEME;
+static AccentMode g_accent_mode = ACCENT_DEFAULT;
+static Theme      g_active_theme;
+
+static const char *const ACCENT_NAMES[ACCENT_MODE_COUNT] = {
+    "DEFAULT",
+    "AUTO COVER",
+    "CYBER CYAN",
+    "WINAMP GREEN",
+    "AMBER GOLD",
+    "SAKURA PINK",
+    "CRIMSON RED",
+    "WALKMAN ORANGE",
+    "ROYAL PURPLE"
+};
+
+static const unsigned int ACCENT_PALETTE[ACCENT_MODE_COUNT] = {
+    0u,
+    0u,
+    RGB(0, 229, 255),
+    RGB(0, 232, 92),
+    RGB(245, 180, 50),
+    RGB(255, 118, 168),
+    RGB(241, 76, 56),
+    RGB(255, 112, 32),
+    RGB(168, 108, 255)
+};
 
 void theme_set(ThemeId id)
 {
     if (id >= 0 && id < THEME_COUNT) {
         g_theme_id = id;
-        g_theme = &THEME_TABLE[id];
+        theme_apply_override(&THEME_TABLE[id], 0u, 0);
     }
 }
 
 ThemeId theme_current(void)
 {
     return g_theme_id;
+}
+
+void theme_set_accent_mode(AccentMode m)
+{
+    if (m >= 0 && m < ACCENT_MODE_COUNT)
+        g_accent_mode = m;
+}
+
+AccentMode theme_accent_mode(void)
+{
+    return g_accent_mode;
+}
+
+void theme_cycle_accent_mode(int dir)
+{
+    int cur = (int)g_accent_mode;
+    int next;
+    if (dir == 0) dir = 1;
+    next = (cur + dir) % ACCENT_MODE_COUNT;
+    if (next < 0) next += ACCENT_MODE_COUNT;
+    g_accent_mode = (AccentMode)next;
+}
+
+const char *theme_accent_name(void)
+{
+    if (g_accent_mode >= 0 && g_accent_mode < ACCENT_MODE_COUNT)
+        return ACCENT_NAMES[g_accent_mode];
+    return "DEFAULT";
+}
+
+void theme_apply_override(const Theme *base_theme,
+                          unsigned int auto_cover_col, int has_auto_col)
+{
+    unsigned int acc;
+    int r, g, b, luma;
+    unsigned int contrast_ink;
+
+    if (!base_theme)
+        base_theme = &THEME_TABLE[g_theme_id];
+
+    if (g_accent_mode == ACCENT_DEFAULT) {
+        g_theme = base_theme;
+        return;
+    }
+
+    g_active_theme = *base_theme;
+    if (g_accent_mode == ACCENT_AUTO_COVER) {
+        acc = has_auto_col ? auto_cover_col : base_theme->accent;
+    } else if (g_accent_mode > ACCENT_AUTO_COVER && g_accent_mode < ACCENT_MODE_COUNT) {
+        acc = ACCENT_PALETTE[g_accent_mode];
+    } else {
+        acc = base_theme->accent;
+    }
+
+    r = (int)(acc & 0xFFu);
+    g = (int)((acc >> 8) & 0xFFu);
+    b = (int)((acc >> 16) & 0xFFu);
+    luma = (r * 77 + g * 150 + b * 29) >> 8;
+    contrast_ink = (luma >= 140) ? RGB(13, 14, 16) : RGB(255, 255, 255);
+
+    g_active_theme.accent     = acc;
+    g_active_theme.sel_fill   = acc;
+    g_active_theme.meter_on   = acc;
+    g_active_theme.cover_ink  = acc;
+    g_active_theme.sel_ink    = contrast_ink;
+    g_active_theme.accent_ink = contrast_ink;
+
+    g_theme = &g_active_theme;
 }
