@@ -12,7 +12,7 @@
 #include "audio.h"
 #include "app.h"
 
-static char g_cfg_path[256] = "ms0:/PSP/GAME/2TUFFwav/settings.cfg";
+static char g_cfg_path[256] = "ms0:/PSP/GAME/PocketAmp/settings.cfg";
 
 void config_init(const char *eboot)
 {

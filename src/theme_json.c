@@ -199,7 +199,7 @@ typedef struct {
     Texture *tex;
 } TexCacheSlot;
 
-static char            g_themes_root[256] = "ms0:/PSP/GAME/2TUFFwav/themes";
+static char            g_themes_root[256] = "ms0:/PSP/GAME/PocketAmp/themes";
 static char            g_folders[THEME_MAX_FOLDERS][64];
 static char            g_folder_names[THEME_MAX_FOLDERS][64];
 static int             g_folder_count = 0;
@@ -601,12 +601,17 @@ void theme_json_scan(void)
     g_folder_count = 0;
     dfd = sceIoDopen(g_themes_root);
     if (dfd < 0) {
-        /* Fallback relative directory check for emulators */
-        dfd = sceIoDopen("themes");
-        if (dfd >= 0)
-            strcpy(g_themes_root, "themes");
-        else
-            return;
+        dfd = sceIoDopen("ms0:/PSP/GAME/2TUFFwav/themes");
+        if (dfd >= 0) {
+            strcpy(g_themes_root, "ms0:/PSP/GAME/2TUFFwav/themes");
+        } else {
+            /* Fallback relative directory check for emulators */
+            dfd = sceIoDopen("themes");
+            if (dfd >= 0)
+                strcpy(g_themes_root, "themes");
+            else
+                return;
+        }
     }
 
     memset(&ent, 0, sizeof(ent));
@@ -1120,26 +1125,88 @@ void theme_json_unload(void)
 }
 
 /* -------------------------------------------------------------------------
- * 100% Authentic Winamp 2.x Desktop (Main + Equalizer + Playlist) Compositor
- *   - Main Window:      (ox = 3,   oy = 20,  275 x 116) @ 1:1 GU_NEAREST
- *   - Equalizer Window: (ox = 3,   oy = 136, 275 x 116) @ 1:1 GU_NEAREST (flush)
- *   - Playlist Window:  (px = 280, py = 20,  197 x 232) @ 1:1 GU_NEAREST
+ * Full-Screen 480x272 Winamp 2.x Desktop (Main + Equalizer + Playlist)
+ *   - Main Window:      (ox = 0,   oy = 0,   312 x 136) (zero gap)
+ *   - Equalizer Window: (ox = 0,   oy = 136, 312 x 136) (flush, 136+136=272)
+ *   - Playlist Window:  (px = 312, py = 0,   168 x 272) (flush, 312+168=480)
  * ------------------------------------------------------------------------- */
 
-#define WSZ_MAIN_X  3
-#define WSZ_MAIN_Y  20
-#define WSZ_MAIN_W  275
-#define WSZ_MAIN_H  116
+#define WSZ_MAIN_X  0
+#define WSZ_MAIN_Y  0
+#define WSZ_MAIN_W  312
+#define WSZ_MAIN_H  136
 
-#define WSZ_EQ_X    3
+#define WSZ_EQ_X    0
 #define WSZ_EQ_Y    136
-#define WSZ_EQ_W    275
-#define WSZ_EQ_H    116
+#define WSZ_EQ_W    312
+#define WSZ_EQ_H    136
 
-#define WSZ_PL_X    280
-#define WSZ_PL_Y    20
-#define WSZ_PL_W    197
-#define WSZ_PL_H    232
+#define WSZ_PL_X    312
+#define WSZ_PL_Y    0
+#define WSZ_PL_W    168
+#define WSZ_PL_H    272
+
+#define WSZ_SX(x)   (((x) * WSZ_MAIN_W + 137) / 275)
+#define WSZ_SY(y)   (((y) * WSZ_MAIN_H + 58) / 116)
+
+static void wsz_blit_linear(WszSurface *dst, int dx, int dy, int dw, int dh,
+                            const WszSurface *src, int sx, int sy, int sw, int sh)
+{
+    int x, y;
+    if (!dst || !dst->px || !src || !src->px) return;
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
+
+    for (y = 0; y < dh; y++) {
+        int py = dy + y;
+        float fy = (float)sy + (((float)y + 0.5f) * (float)sh) / (float)dh - 0.5f;
+        int y0, y1, wy;
+        const uint32_t *r0, *r1;
+        uint32_t *drow;
+
+        if (py < 0 || py >= dst->h) continue;
+        if (fy < (float)sy) fy = (float)sy;
+        y0 = (int)fy;
+        wy = (int)((fy - (float)y0) * 256.0f);
+        y1 = (y0 + 1 < sy + sh) ? (y0 + 1) : y0;
+        if (y0 < 0) y0 = 0; else if (y0 >= src->h) y0 = src->h - 1;
+        if (y1 < 0) y1 = 0; else if (y1 >= src->h) y1 = src->h - 1;
+
+        r0 = src->px + (size_t)y0 * src->w;
+        r1 = src->px + (size_t)y1 * src->w;
+        drow = dst->px + (size_t)py * dst->w;
+
+        for (x = 0; x < dw; x++) {
+            int px = dx + x;
+            float fx = (float)sx + (((float)x + 0.5f) * (float)sw) / (float)dw - 0.5f;
+            int x0, x1, wx;
+            uint32_t c00, c10, c01, c11;
+            unsigned int w00, w10, w01, w11, r, g, b;
+
+            if (px < 0 || px >= dst->w) continue;
+            if (fx < (float)sx) fx = (float)sx;
+            x0 = (int)fx;
+            wx = (int)((fx - (float)x0) * 256.0f);
+            x1 = (x0 + 1 < sx + sw) ? (x0 + 1) : x0;
+            if (x0 < 0) x0 = 0; else if (x0 >= src->w) x0 = src->w - 1;
+            if (x1 < 0) x1 = 0; else if (x1 >= src->w) x1 = src->w - 1;
+
+            c00 = r0[x0]; c10 = r0[x1];
+            c01 = r1[x0]; c11 = r1[x1];
+            w00 = (unsigned int)(256 - wx) * (unsigned int)(256 - wy);
+            w10 = (unsigned int)wx         * (unsigned int)(256 - wy);
+            w01 = (unsigned int)(256 - wx) * (unsigned int)wy;
+            w11 = (unsigned int)wx         * (unsigned int)wy;
+
+            r = ((c00 & 0xFFu) * w00 + (c10 & 0xFFu) * w10 +
+                 (c01 & 0xFFu) * w01 + (c11 & 0xFFu) * w11 + 32768u) >> 16;
+            g = (((c00 >> 8) & 0xFFu) * w00 + (((c10 >> 8) & 0xFFu) * w10) +
+                 (((c01 >> 8) & 0xFFu) * w01) + (((c11 >> 8) & 0xFFu) * w11) + 32768u) >> 16;
+            b = (((c00 >> 16) & 0xFFu) * w00 + (((c10 >> 16) & 0xFFu) * w10) +
+                 (((c01 >> 16) & 0xFFu) * w01) + (((c11 >> 16) & 0xFFu) * w11) + 32768u) >> 16;
+            drow[px] = RGBA(r, g, b, 255);
+        }
+    }
+}
 
 static uint32_t dim_rgba(uint32_t col, int num, int den)
 {
@@ -1374,12 +1441,22 @@ static Texture *build_wsz_seek_thumb(const WszSurface *posbar,
     /* 1:1 original 29x10 seekbar thumb from posbar.bmp (248, 0, 29x10) */
     WszSurface s;
     Texture *t;
+    int i;
 
     if (!wsz_surface_create(&s, 29, 10, base_col))
         return NULL;
 
     if (posbar && posbar->px && posbar->w >= 277 && posbar->h >= 10) {
         wsz_blit_nn(&s, 0, 0, 29, 10, posbar, 248, 0, 29, 10);
+        /* Support transparent color-key for #FF00FF magenta if present */
+        for (i = 0; i < 29 * 10; i++) {
+            uint32_t px = s.px[i];
+            unsigned int r = px & 0xFFu;
+            unsigned int g = (px >> 8) & 0xFFu;
+            unsigned int b = (px >> 16) & 0xFFu;
+            if (r >= 240u && g <= 16u && b >= 240u)
+                s.px[i] = RGBA(0, 0, 0, 0);
+        }
     } else {
         uint32_t hi = brighten_rgba(base_col, 70);
         uint32_t lo = dim_rgba(base_col, 1, 3);
@@ -1390,6 +1467,42 @@ static Texture *build_wsz_seek_thumb(const WszSurface *posbar,
     t = wsz_surface_to_texture(&s);
     wsz_free_surface(&s);
     return register_generated_texture("_wsz_thumb", t);
+}
+
+static int surface_rect_avg_luma(const WszSurface *s, int sx, int sy, int sw, int sh,
+                                 int def_luma)
+{
+    uint64_t sum = 0, cnt = 0;
+    int x, y, x1, y1;
+    if (!s || !s->px || s->w <= 0 || s->h <= 0)
+        return def_luma;
+    if (sx < 0) sx = 0;
+    if (sy < 0) sy = 0;
+    x1 = (sx + sw > s->w) ? s->w : (sx + sw);
+    y1 = (sy + sh > s->h) ? s->h : (sy + sh);
+    for (y = sy; y < y1; y++) {
+        for (x = sx; x < x1; x++) {
+            sum += (uint64_t)color_luma(s->px[y * s->w + x]);
+            cnt++;
+        }
+    }
+    return (cnt > 0) ? (int)(sum / cnt) : def_luma;
+}
+
+static uint32_t pick_wsz_text_color(const WszSurface *s, int sx, int sy, int sw, int sh,
+                                    uint32_t preferred, const WszPalette *pal)
+{
+    int bg_luma = surface_rect_avg_luma(s, sx, sy, sw, sh, 0);
+    if (abs(color_luma(preferred) - bg_luma) >= 75)
+        return preferred;
+    {
+        int c_curr = abs(color_luma(pal->pl_current) - bg_luma);
+        int c_norm = abs(color_luma(pal->pl_normal)  - bg_luma);
+        uint32_t alt = (c_curr >= c_norm) ? pal->pl_current : pal->pl_normal;
+        if (abs(color_luma(alt) - bg_luma) >= 75)
+            return alt;
+    }
+    return (bg_luma > 140) ? RGBA(24, 20, 48, 255) : RGBA(255, 255, 255, 255);
 }
 
 static int surface_rect_has_content(const WszSurface *s, int sx, int sy, int sw, int sh)
@@ -1421,87 +1534,93 @@ static void compose_wsz_main_window(WszSurface *bg,
                                     const WszPalette *pal)
 {
     uint32_t base = pal->mb_avg_color;
+    WszSurface win;
+
+    if (!wsz_surface_create(&win, 275, 116, base))
+        return;
 
     /* 1. Full 1:1 main.bmp (0, 0, 275 x 116) */
     if (main_bmp && main_bmp->px && main_bmp->w >= 275 && main_bmp->h >= 116) {
-        wsz_blit_nn(bg, ox, oy, 275, 116, main_bmp, 0, 0, 275, 116);
+        wsz_blit_nn(&win, 0, 0, 275, 116, main_bmp, 0, 0, 275, 116);
     } else {
-        wsz_fill_rect(bg, ox, oy, 275, 116, base);
-        wsz_bevel_rect(bg, ox, oy, 275, 116,
+        wsz_fill_rect(&win, 0, 0, 275, 116, base);
+        wsz_bevel_rect(&win, 0, 0, 275, 116,
                        brighten_rgba(base, 50), dim_rgba(base, 1, 3));
-        wsz_fill_rect(bg, ox + 10, oy + 22, 100, 42, pal->viscolor[0]);
+        wsz_fill_rect(&win, 10, 22, 100, 42, pal->viscolor[0]);
     }
 
-    /* 2. Active Titlebar from titlebar.bmp (27, 0, 275 x 14) -> (ox + 0, oy + 0, 275 x 14) */
+    /* 2. Active Titlebar from titlebar.bmp (27, 0, 275 x 14) -> (0, 0, 275 x 14) */
     if (titlebar && titlebar->px && titlebar->w >= 275 && titlebar->h >= 14) {
         int tx = (titlebar->w >= 302) ? 27 : 0;
-        wsz_blit_nn(bg, ox, oy, 275, 14, titlebar, tx, 0, 275, 14);
+        wsz_blit_nn(&win, 0, 0, 275, 14, titlebar, tx, 0, 275, 14);
     }
 
     /* 7. MONO (212, 41, 29x12) & STEREO (239, 41, 29x12) from monoster.bmp */
     if (monoster && monoster->px && monoster->w >= 56 && monoster->h >= 24) {
         int mw = (monoster->w >= 58) ? 29 : (monoster->w / 2);
-        /* MONO inactive at (212, 41), STEREO active at (239, 41) */
-        wsz_blit_nn(bg, ox + 212, oy + 41, mw, 12, monoster, mw, 12, mw, 12);
-        wsz_blit_nn(bg, ox + 239, oy + 41, mw, 12, monoster, 0,  0,  mw, 12);
+        wsz_blit_nn(&win, 212, 41, mw, 12, monoster, mw, 12, mw, 12);
+        wsz_blit_nn(&win, 239, 41, mw, 12, monoster, 0,  0,  mw, 12);
     }
 
     /* 8. Volume (107, 57, 68x13) & Balance (177, 57, 38x13) */
     if (volume && volume->px && volume->w >= 68 && volume->h >= 13) {
-        /* Last volume frame (max volume): 28 frames * 15px stride -> y = 405 (or 420 / 0) */
         int vy = 0;
         if (volume->h >= 433)      vy = 405;
         else if (volume->h >= 420) vy = 405;
         else if (volume->h >= 28)  vy = ((volume->h - 13) / 15) * 15;
-        wsz_blit_nn(bg, ox + 107, oy + 57, 68, 13, volume, 0, vy, 68, 13);
-        /* Volume thumb (14x11) at (107 + 51, 58) if present in volume.bmp at y = 422 */
+        wsz_blit_nn(&win, 107, 57, 68, 13, volume, 0, vy, 68, 13);
         if (volume->h >= 433) {
             int vtx = (volume->w >= 29) ? 15 : 0;
-            wsz_blit_nn(bg, ox + 107 + 51, oy + 58, 14, 11, volume, vtx, 422, 14, 11);
+            wsz_blit_nn(&win, 107 + 51, 58, 14, 11, volume, vtx, 422, 14, 11);
         }
     }
     if (balance && balance->px && balance->w >= 38 && balance->h >= 13) {
         int bx = (balance->w >= 47) ? 9 : 0;
-        wsz_blit_nn(bg, ox + 177, oy + 57, 38, 13, balance, bx, 0, 38, 13);
+        wsz_blit_nn(&win, 177, 57, 38, 13, balance, bx, 0, 38, 13);
         if (balance->h >= 433) {
             int btx = (balance->w >= 29) ? 15 : 0;
-            wsz_blit_nn(bg, ox + 177 + 12, oy + 58, 14, 11, balance, btx, 422, 14, 11);
+            wsz_blit_nn(&win, 177 + 12, 58, 14, 11, balance, btx, 422, 14, 11);
         } else if (volume && volume->px && volume->h >= 433) {
             int vtx = (volume->w >= 29) ? 15 : 0;
-            wsz_blit_nn(bg, ox + 177 + 12, oy + 58, 14, 11, volume, vtx, 422, 14, 11);
+            wsz_blit_nn(&win, 177 + 12, 58, 14, 11, volume, vtx, 422, 14, 11);
         }
     } else if (volume && volume->px && volume->w >= 68 && volume->h >= 13) {
-        /* Fallback balance groove from volume.bmp if balance.bmp is omitted */
-        wsz_blit_nn(bg, ox + 177, oy + 57, 38, 13, volume, 15, 0, 38, 13);
+        wsz_blit_nn(&win, 177, 57, 38, 13, volume, 15, 0, 38, 13);
         if (volume->h >= 433) {
             int vtx = (volume->w >= 29) ? 15 : 0;
-            wsz_blit_nn(bg, ox + 177 + 12, oy + 58, 14, 11, volume, vtx, 422, 14, 11);
+            wsz_blit_nn(&win, 177 + 12, 58, 14, 11, volume, vtx, 422, 14, 11);
         }
     }
 
     /* 9. Small EQ (219, 58, 23x12) and PL (242, 58, 23x12) buttons from shufrep.bmp */
     if (shufrep && shufrep->px && shufrep->w >= 46 && shufrep->h >= 73) {
         int eq_sy = (shufrep->h >= 85) ? 73 : 61;
-        wsz_blit_nn(bg, ox + 219, oy + 58, 23, 12, shufrep, 0,  eq_sy, 23, 12);
-        wsz_blit_nn(bg, ox + 242, oy + 58, 23, 12, shufrep, 23, eq_sy, 23, 12);
+        wsz_blit_nn(&win, 219, 58, 23, 12, shufrep, 0,  eq_sy, 23, 12);
+        wsz_blit_nn(&win, 242, 58, 23, 12, shufrep, 23, eq_sy, 23, 12);
     }
 
-    /* 10. Seekbar trough (16, 72, 248x10) from posbar.bmp (0, 0, 248x10) */
-    if (posbar && posbar->px && posbar->w >= 248 && posbar->h >= 10) {
-        if (surface_rect_has_content(posbar, 0, 0, 248, 10))
-            wsz_blit_nn(bg, ox + 16, oy + 72, 248, 10, posbar, 0, 0, 248, 10);
+    /* 10. Seekbar trough (16, 72, 248x10): keep main.bmp artwork intact when main_bmp exists;
+     *     only blit posbar.bmp trough if main_bmp is missing. */
+    if (!(main_bmp && main_bmp->px && main_bmp->w >= 275 && main_bmp->h >= 116)) {
+        if (posbar && posbar->px && posbar->w >= 248 && posbar->h >= 10) {
+            if (surface_rect_has_content(posbar, 0, 0, 248, 10))
+                wsz_blit_nn(&win, 16, 72, 248, 10, posbar, 0, 0, 248, 10);
+        }
     }
 
     /* 11. Eject button (136, 89, 22x16) from cbuttons.bmp (114, 0, 22x16) */
     if (cbuttons && cbuttons->px && cbuttons->w >= 136 && cbuttons->h >= 16) {
-        wsz_blit_nn(bg, ox + 136, oy + 89, 22, 16, cbuttons, 114, 0, 22, 16);
+        wsz_blit_nn(&win, 136, 89, 22, 16, cbuttons, 114, 0, 22, 16);
     }
 
     /* 12. REPEAT button (210, 89, 28x15) from shufrep.bmp (0, 30, 28x15 or 0, 0, 28x15) */
     if (shufrep && shufrep->px && shufrep->w >= 28 && shufrep->h >= 15) {
         int r_sy = (shufrep->h >= 45) ? 30 : 0;
-        wsz_blit_nn(bg, ox + 210, oy + 89, 28, 15, shufrep, 0, r_sy, 28, 15);
+        wsz_blit_nn(&win, 210, 89, 28, 15, shufrep, 0, r_sy, 28, 15);
     }
+
+    wsz_blit_linear(bg, ox, oy, WSZ_MAIN_W, WSZ_MAIN_H, &win, 0, 0, 275, 116);
+    wsz_free_surface(&win);
 }
 
 static void compose_wsz_eq_window(WszSurface *bg,
@@ -1517,18 +1636,21 @@ static void compose_wsz_eq_window(WszSurface *bg,
     static const int band_frame[11] = { 18, 22, 20, 16,  13,  12,  14,  17,  20,  23,  24  };
     static const int band_ty[11]    = { 16, 10, 14, 21,  27,  29,  25,  19,  14,  9,   7   };
     int i;
+    WszSurface win;
 
     if (out_has_eq_bmp) *out_has_eq_bmp = 0;
 
     if (eqmain && eqmain->px && eqmain->w >= 275 && eqmain->h >= 116) {
+        if (!wsz_surface_create(&win, 275, 116, pal->mb_avg_color))
+            return;
         if (out_has_eq_bmp) *out_has_eq_bmp = 1;
 
-        /* 1. Base EQ window (0, 0, 275 x 116) placed flush at (ox = 3, oy = 136) */
-        wsz_blit_nn(bg, ox, oy, 275, 116, eqmain, 0, 0, 275, 116);
+        /* 1. Base EQ window (0, 0, 275 x 116) */
+        wsz_blit_nn(&win, 0, 0, 275, 116, eqmain, 0, 0, 275, 116);
 
-        /* 2. Active EQ titlebar at (0, 134, 275 x 14) pasted over (ox, oy, 275 x 14) */
+        /* 2. Active EQ titlebar at (0, 134, 275 x 14) pasted over (0, 0, 275 x 14) */
         if (eqmain->h >= 148 && surface_rect_has_content(eqmain, 0, 134, 275, 14)) {
-            wsz_blit_nn(bg, ox, oy, 275, 14, eqmain, 0, 134, 275, 14);
+            wsz_blit_nn(&win, 0, 0, 275, 14, eqmain, 0, 134, 275, 14);
         }
 
         /* 3. ON button at (14, 18, 26x12) and AUTO button at (40, 18, 32x12) */
@@ -1536,37 +1658,38 @@ static void compose_wsz_eq_window(WszSurface *bg,
             int on_sx   = (eqmain->w >= 95 && surface_rect_has_content(eqmain, 69, 119, 26, 12)) ? 69 : 10;
             int auto_sx = (eqmain->w >= 127 && surface_rect_has_content(eqmain, 95, 119, 32, 12)) ? 95 : 36;
             if (surface_rect_has_content(eqmain, on_sx, 119, 26, 12))
-                wsz_blit_nn(bg, ox + 14, oy + 18, 26, 12, eqmain, on_sx, 119, 26, 12);
+                wsz_blit_nn(&win, 14, 18, 26, 12, eqmain, on_sx, 119, 26, 12);
             if (eqmain->w >= auto_sx + 32 && surface_rect_has_content(eqmain, auto_sx, 119, 32, 12))
-                wsz_blit_nn(bg, ox + 40, oy + 18, 32, 12, eqmain, auto_sx, 119, 32, 12);
+                wsz_blit_nn(&win, 40, 18, 32, 12, eqmain, auto_sx, 119, 32, 12);
         }
 
         /* 4. Preamp (x = 21) + 10 EQ Band Sliders (x = 78..240, step 18px) at y = 38 (h = 63) */
         for (i = 0; i < 11; i++) {
-            int bx = ox + band_x[i];
-            int by = oy + 38;
+            int bx = band_x[i];
+            int by = 38;
             int fr = band_frame[i];
             int f_col = fr % 14;
             int f_row = fr / 14;
             int sx = 13 + f_col * 15;
             int sy = 164 + f_row * 65;
 
-            /* If eqmain.bmp includes populated slider channel frames at (13, 164), blit frame */
             if (eqmain->w >= sx + 14 && eqmain->h >= sy + 63 &&
                 surface_rect_has_content(eqmain, sx, sy, 14, 63)) {
-                wsz_blit_nn(bg, bx, by, 14, 63, eqmain, sx, sy, 14, 63);
+                wsz_blit_nn(&win, bx, by, 14, 63, eqmain, sx, sy, 14, 63);
             }
 
-            /* Paste 11x11 slider thumb from (0, 164, 11x11) along the EQ curve */
             if (eqmain->h >= 175 && surface_rect_has_content(eqmain, 0, 164, 11, 11)) {
-                wsz_blit_nn(bg, bx + 1, by + band_ty[i], 11, 11, eqmain, 0, 164, 11, 11);
+                wsz_blit_nn(&win, bx + 1, by + band_ty[i], 11, 11, eqmain, 0, 164, 11, 11);
             }
         }
+
+        wsz_blit_linear(bg, ox, oy, WSZ_EQ_W, WSZ_EQ_H, &win, 0, 0, 275, 116);
+        wsz_free_surface(&win);
         return;
     }
 
-    /* Fallback when eqmain.bmp is absent: build a 275x116 frame at (3, 136) */
-    compose_wsz_panel_frame(bg, ox, oy, 275, 116,
+    /* Fallback when eqmain.bmp is absent: build a 312x136 frame at (0, 136) */
+    compose_wsz_panel_frame(bg, ox, oy, WSZ_EQ_W, WSZ_EQ_H,
                             pledit, main_bmp, pal->mb_avg_color, pal->viscolor[0]);
 }
 
@@ -1581,30 +1704,35 @@ static void compose_wsz_playlist_window(WszSurface *bg,
 
     if (pledit && pledit->px && pledit->w >= 178 && pledit->h >= 110) {
         int r_bw = (pledit->w >= 51) ? 20 : 12;
-        int r_sx = (pledit->w >= 51) ? 31 : 31;
-        int body_h = ph - 20 - 38; /* 232 - 58 = 174 */
-        int left_bot_w  = 102;
-        int right_bot_w = pw - left_bot_w; /* 95 */
+        int r_sx = 31;
+        int body_h = ph - 20 - 38; /* 272 - 58 = 214 */
+        int left_bot_w  = 84;
+        int right_bot_w = pw - left_bot_w; /* 84 */
         int right_bot_sx = (pledit->w >= 275) ? (275 - right_bot_w) : 126;
+        int mid_x = (pw - 100) / 2; /* 34 */
+        int tile_l = mid_x - 25;    /* 9 */
+        int tile_r = pw - 25 - (mid_x + 100); /* 9 */
 
         /* 1. Top Titlebar (h = 20):
          *    Left corner (0,0, 25x20), Tiled middle (127,0, 25x20),
-         *    Center logo (26,0, 100x20) at px + 48, Right corner (153,0, 25x20) */
-        wsz_blit_nn(bg, px,           py, 25,  20, pledit, 0,   0, 25,  20);
-        wsz_tile_nn(bg, px + 25,      py, 23,  20, pledit, 127, 0, 25,  20);
-        wsz_blit_nn(bg, px + 48,      py, 100, 20, pledit, 26,  0, 100, 20);
-        wsz_tile_nn(bg, px + 148,     py, 24,  20, pledit, 127, 0, 25,  20);
-        wsz_blit_nn(bg, px + pw - 25, py, 25,  20, pledit, 153, 0, 25,  20);
+         *    Center logo (26,0, 100x20), Right corner (153,0, 25x20) */
+        wsz_blit_nn(bg, px,               py, 25,     20, pledit, 0,   0, 25,  20);
+        if (tile_l > 0)
+            wsz_tile_nn(bg, px + 25,      py, tile_l, 20, pledit, 127, 0, 25,  20);
+        wsz_blit_nn(bg, px + mid_x,       py, 100,    20, pledit, 26,  0, 100, 20);
+        if (tile_r > 0)
+            wsz_tile_nn(bg, px + mid_x + 100, py, tile_r, 20, pledit, 127, 0, 25, 20);
+        wsz_blit_nn(bg, px + pw - 25,     py, 25,     20, pledit, 153, 0, 25,  20);
 
         /* 2. Inner Playlist Background (NormalBG from pledit.txt) */
         wsz_fill_rect(bg, px + 12, py + 20, pw - 12 - r_bw, body_h, pal->pl_normal_bg);
 
-        /* 3. Left Border (0, 42, 12x29) & Right Border (31, 42, 20x29) tiled y = 40..214 */
+        /* 3. Left Border (0, 42, 12x29) & Right Border (31, 42, 20x29) tiled y = 20..234 */
         wsz_tile_nn(bg, px,             py + 20, 12,   body_h, pledit, 0,    42, 12,   29);
         wsz_tile_nn(bg, px + pw - r_bw, py + 20, r_bw, body_h, pledit, r_sx, 42, r_bw, 29);
 
-        /* 4. Bottom Control Bar (h = 38, at y = 214..252):
-         *    Left (0, 72, 102x38) with ADD/REM/SEL/MISC & Right (180, 72, 95x38) with time/LIST */
+        /* 4. Bottom Control Bar (h = 38, at y = 234..272):
+         *    Left (0, 72, 84x38) & Right (191, 72, 84x38) */
         wsz_blit_nn(bg, px,              py + ph - 38, left_bot_w,  38,
                     pledit, 0,            72, left_bot_w,  38);
         wsz_blit_nn(bg, px + left_bot_w, py + ph - 38, right_bot_w, 38,
@@ -1616,10 +1744,11 @@ static void compose_wsz_playlist_window(WszSurface *bg,
     compose_wsz_panel_frame(bg, px, py, pw, ph, pledit, main_bmp, base, pal->pl_normal_bg);
     if (titlebar && titlebar->px && titlebar->w >= 275 && titlebar->h >= 14) {
         int ox = (titlebar->w >= 302) ? 27 : 0;
+        int mid_x = (pw - 100) / 2;
         wsz_blit_nn(bg, px,           py, 25,  14, titlebar, ox + 0,   0, 25,  14);
-        wsz_tile_nn(bg, px + 25,      py, 23,  14, titlebar, ox + 25,  0, 25,  14);
-        wsz_blit_nn(bg, px + 48,      py, 100, 14, titlebar, ox + 87,  0, 100, 14);
-        wsz_tile_nn(bg, px + 148,     py, 24,  14, titlebar, ox + 200, 0, 25,  14);
+        wsz_tile_nn(bg, px + 25,      py, 9,   14, titlebar, ox + 25,  0, 25,  14);
+        wsz_blit_nn(bg, px + mid_x,   py, 100, 14, titlebar, ox + 87,  0, 100, 14);
+        wsz_tile_nn(bg, px + 134,     py, 9,   14, titlebar, ox + 200, 0, 25,  14);
         wsz_blit_nn(bg, px + pw - 25, py, 25,  14, titlebar, ox + 250, 0, 25,  14);
     }
 }
@@ -1786,6 +1915,7 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
     Texture *cb_play = NULL, *cb_pause = NULL, *cb_stop = NULL;
     Texture *shuf_on = NULL, *shuf_off = NULL;
     ThemeElement *el;
+    uint32_t marquee_col, kbps_col, khz_col, pl_time_col;
     int has_eq_bmp = 0;
     int ox = WSZ_MAIN_X;
     int oy = WSZ_MAIN_Y;
@@ -1835,8 +1965,14 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
         return -1;
     }
 
-    /* Load viscolor.txt, pledit.txt & text.bmp brightest glyph color */
+    /* Load viscolor.txt, pledit.txt & text.bmp glyph color */
     wsz_load_palette_from_zip(wsz_path, &main_bmp, &pal);
+
+    /* Ensure >= 75 luminance contrast for Marquee, kbps, kHz & Playlist bottom time box */
+    marquee_col = pick_wsz_text_color(&main_bmp, 111, 24, 152, 13, pal.text_color, &pal);
+    kbps_col    = pick_wsz_text_color(&main_bmp, 111, 42, 24,  10, pal.text_color, &pal);
+    khz_col     = pick_wsz_text_color(&main_bmp, 156, 42, 18,  10, pal.text_color, &pal);
+    pl_time_col = pick_wsz_text_color(&pledit,   200, 82, 24,  10, pal.pl_normal,  &pal);
 
     /* Composite 1:1 480x272 3-window desktop (Main + EQ + Playlist) */
     np_bg     = build_wsz_nowplaying_bg(&main_bmp, &titlebar, &eqmain, &pledit,
@@ -1896,11 +2032,12 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
     g_custom.np_elem_count   = 0;
 
     /* ---------------------------------------------------------------------
-     * 1:1 Authentic Winamp 2.x Main Window Interactive Elements (ox=3, oy=20)
+     * Scaled Winamp 2.x Main Window Interactive Elements (312x136 at ox=0, oy=0)
      * --------------------------------------------------------------------- */
 
     /* 3. Play / Pause / Stop Icon (playpaus.bmp) at (24, 28, 9x9) */
-    el = wsz_push_elem(ELEM_STATE_ICON, EVIEW_ALL, ox + 24, oy + 28, 9, 9);
+    el = wsz_push_elem(ELEM_STATE_ICON, EVIEW_ALL,
+                       ox + WSZ_SX(24), oy + WSZ_SY(28), WSZ_SX(9), WSZ_SY(9));
     if (el) {
         el->bind        = BIND_PLAYBACK;
         el->tex_playing = pp_play;
@@ -1910,12 +2047,14 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
 
     /* 4. Fallback Digital Clock text if numbers.bmp / nums_ex.bmp is missing */
     if (!numbers_tex) {
-        wsz_add_text_elem_scaled(EVIEW_ALL, ox + 48, oy + 26, 54,
-                                 F_SM, 1.0f, ALIGN_LEFT, pal.text_color, 0, "{elapsed}");
+        wsz_add_text_elem_scaled(EVIEW_ALL,
+                                 ox + WSZ_SX(48), oy + WSZ_SY(26), WSZ_SX(54),
+                                 F_SM, 1.0f, ALIGN_LEFT, marquee_col, 0, "{elapsed}");
     }
 
     /* 5. Original 76x16 Visualizer Box at (24, 43, 76x16) */
-    el = wsz_push_elem(ELEM_VISUALIZER, EVIEW_ALL, ox + 24, oy + 43, 76, 16);
+    el = wsz_push_elem(ELEM_VISUALIZER, EVIEW_ALL,
+                       ox + WSZ_SX(24), oy + WSZ_SY(43), WSZ_SX(76), WSZ_SY(16));
     if (el) {
         el->bars         = 16;
         el->gap          = 1;
@@ -1929,29 +2068,34 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
     }
 
     /* 6. Song Title Marquee (111, 25, max_w = 152) + kbps (111, 42) + kHz (156, 42) */
-    wsz_add_text_elem_scaled(EVIEW_ALL, ox + 111, oy + 25, 152,
-                             F_SM, 0.75f, ALIGN_LEFT, pal.text_color, 1,
+    wsz_add_text_elem_scaled(EVIEW_ALL,
+                             ox + WSZ_SX(111), oy + WSZ_SY(25), WSZ_SX(152),
+                             F_SM, 0.75f, ALIGN_LEFT, marquee_col, 1,
                              "{track}. {artist} - {title}");
-    wsz_add_text_elem_scaled(EVIEW_ALL, ox + 111, oy + 42, 24,
-                             F_SM, 0.65f, ALIGN_LEFT, pal.text_color, 0,
+    wsz_add_text_elem_scaled(EVIEW_ALL,
+                             ox + WSZ_SX(111), oy + WSZ_SY(42), WSZ_SX(24),
+                             F_SM, 0.65f, ALIGN_LEFT, kbps_col, 0,
                              "{bitrate}");
-    wsz_add_text_elem_scaled(EVIEW_ALL, ox + 156, oy + 42, 18,
-                             F_SM, 0.65f, ALIGN_LEFT, pal.text_color, 0,
+    wsz_add_text_elem_scaled(EVIEW_ALL,
+                             ox + WSZ_SX(156), oy + WSZ_SY(42), WSZ_SX(18),
+                             F_SM, 0.65f, ALIGN_LEFT, khz_col, 0,
                              "{khz}");
 
     /* 10. Seekbar (posbar.bmp) at (16, 72, w = 248, h = 10) with 29x10 thumb */
-    el = wsz_push_elem(ELEM_PROGRESS_BAR, EVIEW_ALL, ox + 16, oy + 72, 248, 10);
+    el = wsz_push_elem(ELEM_PROGRESS_BAR, EVIEW_ALL,
+                       ox + WSZ_SX(16), oy + WSZ_SY(72), WSZ_SX(248), WSZ_SY(10));
     if (el) {
         el->track_only = 1;
         el->bg_color   = RGBA(0, 0, 0, 0);
         el->fill_color = RGBA(0, 0, 0, 0);
         el->thumb_tex  = thumb_tex;
-        el->thumb_w    = 29;
-        el->thumb_h    = 10;
+        el->thumb_w    = WSZ_SX(29);
+        el->thumb_h    = WSZ_SY(10);
     }
 
-    /* 11. 5 Transport Buttons (cbuttons.bmp) at (16, 88, 114x18) @ 1:1 */
-    el = wsz_push_elem(ELEM_STATE_ICON, EVIEW_ALL, ox + 16, oy + 88, 114, 18);
+    /* 11. 5 Transport Buttons (cbuttons.bmp) at (16, 88, 114x18) */
+    el = wsz_push_elem(ELEM_STATE_ICON, EVIEW_ALL,
+                       ox + WSZ_SX(16), oy + WSZ_SY(88), WSZ_SX(114), WSZ_SY(18));
     if (el) {
         el->bind        = BIND_PLAYBACK;
         el->tex_playing = cb_play;
@@ -1959,8 +2103,9 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
         el->tex_stopped = cb_stop;
     }
 
-    /* 12. SHUFFLE button (shufrep.bmp) at (164, 89, 47x15) @ 1:1 */
-    el = wsz_push_elem(ELEM_STATE_ICON, EVIEW_ALL, ox + 164, oy + 89, 47, 15);
+    /* 12. SHUFFLE button (shufrep.bmp) at (164, 89, 47x15) */
+    el = wsz_push_elem(ELEM_STATE_ICON, EVIEW_ALL,
+                       ox + WSZ_SX(164), oy + WSZ_SY(89), WSZ_SX(47), WSZ_SY(15));
     if (el) {
         el->bind        = BIND_SHUFFLE;
         el->tex_playing = shuf_on;
@@ -1970,7 +2115,7 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
     /* Fallback large Spectrum Analyzer in Equalizer slot if eqmain.bmp was absent */
     if (!has_eq_bmp) {
         el = wsz_push_elem(ELEM_VISUALIZER, EVIEW_ALL,
-                           WSZ_EQ_X + 12, WSZ_EQ_Y + 16, 251, 86);
+                           WSZ_EQ_X + 12, WSZ_EQ_Y + 16, WSZ_EQ_W - 24, WSZ_EQ_H - 30);
         if (el) {
             el->bars         = 24;
             el->gap          = 2;
@@ -1985,13 +2130,14 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
     }
 
     /* ---------------------------------------------------------------------
-     * Playlist Editor Window Inner Area (x = 292, y = 40, w = 165, h = 154)
+     * Playlist Editor Window Inner Area (x = WSZ_PL_X + 12, y = 20, w = WSZ_PL_W - 28, h = 214)
      * --------------------------------------------------------------------- */
 
     /* View 1 (EVIEW_COVER): Authentic Winamp Playlist Editor track list */
-    el = wsz_push_elem(ELEM_TRACK_LIST, EVIEW_COVER, 292, 40, 165, 154);
+    el = wsz_push_elem(ELEM_TRACK_LIST, EVIEW_COVER,
+                       WSZ_PL_X + 12, 20, WSZ_PL_W - 28, 214);
     if (el) {
-        el->rows           = 9;
+        el->rows           = 11;
         el->face_override  = FACE_WIN95;
         el->title_font     = F_SM;
         el->sub_font       = F_SM;
@@ -2009,7 +2155,8 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
     }
 
     /* View 2 (EVIEW_LYRICS): Synchronized .lrc lyrics inside Playlist Editor window */
-    el = wsz_push_elem(ELEM_LYRICS, EVIEW_LYRICS, 294, 42, 161, 150);
+    el = wsz_push_elem(ELEM_LYRICS, EVIEW_LYRICS,
+                       WSZ_PL_X + 12, 20, WSZ_PL_W - 28, 214);
     if (el) {
         el->color        = pal.pl_normal;
         el->active_color = pal.pl_current;
@@ -2018,7 +2165,8 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
     }
 
     /* View 3 (EVIEW_VIZ): Large Spectrum Visualizer inside Playlist Editor window */
-    el = wsz_push_elem(ELEM_VISUALIZER, EVIEW_VIZ, 294, 44, 161, 146);
+    el = wsz_push_elem(ELEM_VISUALIZER, EVIEW_VIZ,
+                       WSZ_PL_X + 12, 20, WSZ_PL_W - 28, 214);
     if (el) {
         el->bars         = 20;
         el->gap          = 1;
@@ -2031,9 +2179,9 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
             el->vis_grad[i] = pal.viscolor[2 + i];
     }
 
-    /* Playlist Bottom Bar time indicator (elapsed/total in bottom-right display box) */
-    wsz_add_text_elem_scaled(EVIEW_ALL, WSZ_PL_X + 122, WSZ_PL_Y + 202, 56,
-                             F_SM, 0.65f, ALIGN_LEFT, pal.pl_normal, 0,
+    /* Playlist Bottom Bar time indicator (elapsed/total inside time box before LIST button) */
+    wsz_add_text_elem_scaled(EVIEW_ALL, WSZ_PL_X + 76, WSZ_PL_Y + 272 - 30, 44,
+                             F_SM, 0.60f, ALIGN_CENTER, pl_time_col, 0,
                              "{elapsed}/{duration}");
 
     g_json_active = 1;
@@ -3826,9 +3974,9 @@ void theme_json_render_nowplaying(float dt)
             int sx = digs[d] * 9;
             gfx_blit_sub_nn(g_custom.wsz_numbers_tex,
                             sx, 0, 9, 13,
-                            (float)(WSZ_MAIN_X + dig_rx[d]),
-                            (float)(WSZ_MAIN_Y + 26),
-                            9.0f, 13.0f, 0xFFFFFFFFu);
+                            (float)(WSZ_MAIN_X + WSZ_SX(dig_rx[d])),
+                            (float)(WSZ_MAIN_Y + WSZ_SY(26)),
+                            (float)WSZ_SX(9), (float)WSZ_SY(13), 0xFFFFFFFFu);
         }
     }
 

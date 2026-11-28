@@ -1,8 +1,8 @@
-# 2TUFF.wav - PSP homebrew music player
+# PocketAmp - PSP homebrew music player
 # Canonical PSPSDK Makefile (requires `make` + the pspdev toolchain on PATH).
 # If you don't have `make`, use ./build.sh instead - it does the same steps.
 
-TARGET = 2TUFFwav
+TARGET = PocketAmp
 OBJS = $(patsubst %.c,%.o,$(wildcard src/*.c))
 
 PSPDEV_PREFIX = $(shell psp-config --psp-prefix 2>/dev/null)
@@ -20,8 +20,9 @@ FLAC_LIBS = -lFLAC $(if $(wildcard $(PSPDEV_LIBDIR)/libogg.a),-logg,)
 LIBS = $(FLAC_LIBS) -ljpeg -lpng16 -lfreetype -lbz2 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsppower
 
 EXTRA_TARGETS = EBOOT.PBP
-PSP_EBOOT_TITLE = 2TUFF.wav
+PSP_EBOOT_TITLE = PocketAmp
 PSP_EBOOT_ICON  = assets/ICON0.PNG
+PSP_EBOOT_PIC1  = assets/PIC1.PNG
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak

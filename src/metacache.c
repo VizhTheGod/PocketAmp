@@ -29,7 +29,7 @@ static int     *g_hash  = NULL;
 static int      g_hcap  = 0;
 static int      g_dirty = 0;
 static int      g_ready = 0;
-static char     g_file[256] = "ms0:/PSP/GAME/2TUFFwav/meta.cache";
+static char     g_file[256] = "ms0:/PSP/GAME/PocketAmp/meta.cache";
 
 static void scopy(char *dst, int sz, const char *src)
 {

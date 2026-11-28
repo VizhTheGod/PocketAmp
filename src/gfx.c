@@ -174,7 +174,7 @@ void gfx_clip_reset(void)
     sceGuScissor(0, 0, SCR_W, SCR_H);
 }
 
-static char         g_wp_root[256] = "ms0:/PSP/GAME/2TUFFwav/wallpapers";
+static char         g_wp_root[256] = "ms0:/PSP/GAME/PocketAmp/wallpapers";
 static char         g_wp_files[WP_MAX_FILES][64];
 static char         g_wp_names[WP_MAX_FILES][64];
 static char         g_wp_tags[WP_MAX_FILES][8];
@@ -280,11 +280,16 @@ void gfx_wallpaper_scan(void)
     g_wp_file_count = 0;
     dfd = sceIoDopen(g_wp_root);
     if (dfd < 0) {
-        dfd = sceIoDopen("wallpapers");
-        if (dfd >= 0)
-            strcpy(g_wp_root, "wallpapers");
-        else
-            return;
+        dfd = sceIoDopen("ms0:/PSP/GAME/2TUFFwav/wallpapers");
+        if (dfd >= 0) {
+            strcpy(g_wp_root, "ms0:/PSP/GAME/2TUFFwav/wallpapers");
+        } else {
+            dfd = sceIoDopen("wallpapers");
+            if (dfd >= 0)
+                strcpy(g_wp_root, "wallpapers");
+            else
+                return;
+        }
     }
 
     memset(&ent, 0, sizeof(ent));

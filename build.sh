@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 2TUFF.wav - make-free build script.
+# PocketAmp - make-free build script.
 # Compiles src/*.c with psp-gcc and packages an EBOOT.PBP using the pspdev
 # toolchain. Run inside WSL (or any Linux with pspdev installed).
 set -euo pipefail
@@ -27,10 +27,11 @@ fi
 
 PSPSDK="$(psp-config --pspsdk-path)"
 
-TARGET="2TUFFwav"
-TITLE="2TUFF.wav"
+TARGET="PocketAmp"
+TITLE="PocketAmp"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
+rm -rf "dist/PSP/GAME/2TUFFwav"
 mkdir -p build "dist/PSP/GAME/$TARGET"
 
 CFLAGS="-G0 -O2 -Wall -Wno-format-truncation -fno-strict-aliasing -D_PSP_FW_VERSION=600 \

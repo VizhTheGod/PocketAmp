@@ -24,7 +24,7 @@ static int      *g_hash  = NULL;   /* pow2; holds index+1 (0 = empty) */
 static int       g_hcap  = 0;
 static int       g_dirty = 0;
 static int       g_ready = 0;
-static char      g_file[256] = "ms0:/PSP/GAME/2TUFFwav/favorites.dat";
+static char      g_file[256] = "ms0:/PSP/GAME/PocketAmp/favorites.dat";
 
 static void scopy(char *dst, int sz, const char *src)
 {

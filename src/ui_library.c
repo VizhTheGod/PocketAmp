@@ -1184,7 +1184,7 @@ void scr_library(void)
     chip = (shelf && g_app.mode == MODE_TREES && g_sh_tdepth > 0)
              ? g_sh_tpath[g_sh_tdepth - 1]->name : mode;
 
-    ui_statusbar("2TUFF.WAV", "MS0:/MUSIC");
+    ui_statusbar("POCKETAMP", "MS0:/MUSIC");
     text_put(F_LG, PAD, CONTENT_TOP, TH.ink, "LIBRARY");
     {
         int w = text_w(F_SM, chip) + 10;

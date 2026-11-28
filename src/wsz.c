@@ -1019,10 +1019,49 @@ static uint32_t compute_surface_avg_color(const WszSurface *s)
                 (uint32_t)(sb / cnt), 255);
 }
 
+static int px_luma_u32(uint32_t col)
+{
+    int r = (int)(col & 0xFFu);
+    int g = (int)((col >> 8) & 0xFFu);
+    int b = (int)((col >> 16) & 0xFFu);
+    return (r * 77 + g * 150 + b * 29) >> 8;
+}
+
+static int px_rgb_dist(uint32_t a, uint32_t b)
+{
+    int dr = abs((int)(a & 0xFFu) - (int)(b & 0xFFu));
+    int dg = abs((int)((a >> 8) & 0xFFu) - (int)((b >> 8) & 0xFFu));
+    int db = abs((int)((a >> 16) & 0xFFu) - (int)((b >> 16) & 0xFFu));
+    int m = dr;
+    if (dg > m) m = dg;
+    if (db > m) m = db;
+    return m;
+}
+
+static int compute_rect_avg_luma(const WszSurface *s, int rx, int ry, int rw, int rh,
+                                 int def_luma)
+{
+    uint64_t sum = 0, cnt = 0;
+    int x, y, x1, y1;
+    if (!s || !s->px || s->w <= 0 || s->h <= 0)
+        return def_luma;
+    if (rx < 0) rx = 0;
+    if (ry < 0) ry = 0;
+    x1 = (rx + rw > s->w) ? s->w : (rx + rw);
+    y1 = (ry + rh > s->h) ? s->h : (ry + rh);
+    for (y = ry; y < y1; y++) {
+        for (x = rx; x < x1; x++) {
+            sum += (uint64_t)px_luma_u32(s->px[y * s->w + x]);
+            cnt++;
+        }
+    }
+    return (cnt > 0) ? (int)(sum / cnt) : def_luma;
+}
+
 void wsz_load_palette_from_zip(const char *wsz_path, const WszSurface *main_bmp,
                                WszPalette *out_pal)
 {
-    int i;
+    int i, marquee_bg_luma;
     size_t len = 0;
     unsigned char *txt;
 
@@ -1057,29 +1096,65 @@ void wsz_load_palette_from_zip(const char *wsz_path, const WszSurface *main_bmp,
         free(txt);
     }
 
+    /* 5. Measure actual Marquee background luminance at (111, 24, 152x13) on main.bmp */
+    marquee_bg_luma = compute_rect_avg_luma(main_bmp, 111, 24, 152, 13, 0);
     out_pal->text_color = out_pal->pl_normal;
 
-    /* 5. Extract brightest glyph color from text.bmp if present */
+    /* 6. Extract high-contrast glyph stroke color from text.bmp (ignoring text_bg) */
     {
         WszSurface text_bmp = {0};
-        if (wsz_load_surface_from_zip(wsz_path, "text.bmp", &text_bmp)) {
-            int best_luma = -1;
-            uint32_t best_col = out_pal->pl_current;
-            int n = text_bmp.w * text_bmp.h;
-            for (i = 0; i < n; i++) {
-                uint32_t px = text_bmp.px[i];
-                int r = (int)(px & 0xFFu);
-                int g = (int)((px >> 8) & 0xFFu);
-                int b = (int)((px >> 16) & 0xFFu);
-                int luma = (r * 77 + g * 150 + b * 29) >> 8;
-                if (luma > best_luma) {
-                    best_luma = luma;
-                    best_col  = RGBA(r, g, b, 255);
+        if (wsz_load_surface_from_zip(wsz_path, "text.bmp", &text_bmp) &&
+            text_bmp.px && text_bmp.w > 0 && text_bmp.h > 0) {
+            uint32_t text_bg = text_bmp.px[0];
+            int best_votes = -1;
+            int best_contrast = -1;
+            uint32_t best_col = out_pal->text_color;
+            int x, n = text_bmp.w * text_bmp.h;
+
+            /* Find dominant background color along top border row y = 0 */
+            for (x = 0; x < text_bmp.w; x++) {
+                uint32_t cand = text_bmp.px[x];
+                int votes = 0, k;
+                for (k = 0; k < text_bmp.w; k++) {
+                    if (px_rgb_dist(cand, text_bmp.px[k]) < 12)
+                        votes++;
+                }
+                if (votes > best_votes) {
+                    best_votes = votes;
+                    text_bg    = cand;
                 }
             }
-            if (best_luma >= 64)
+
+            /* Pick glyph pixel with highest luminance contrast against marquee_bg_luma */
+            for (i = 0; i < n; i++) {
+                uint32_t px = text_bmp.px[i];
+                int luma, contrast;
+                if (px_rgb_dist(px, text_bg) < 24)
+                    continue;
+                luma     = px_luma_u32(px);
+                contrast = abs(luma - marquee_bg_luma);
+                if (contrast > best_contrast) {
+                    best_contrast = contrast;
+                    best_col      = px | 0xFF000000u;
+                }
+            }
+            if (best_contrast >= 40)
                 out_pal->text_color = best_col;
             wsz_free_surface(&text_bmp);
+        }
+    }
+
+    /* 7. Final contrast safety guarantee for both light skins (Rei Ayanami) and dark skins */
+    if (abs(px_luma_u32(out_pal->text_color) - marquee_bg_luma) < 75) {
+        int c_curr = abs(px_luma_u32(out_pal->pl_current) - marquee_bg_luma);
+        int c_norm = abs(px_luma_u32(out_pal->pl_normal)  - marquee_bg_luma);
+        uint32_t alt = (c_curr >= c_norm) ? out_pal->pl_current : out_pal->pl_normal;
+        if (abs(px_luma_u32(alt) - marquee_bg_luma) >= 75) {
+            out_pal->text_color = alt;
+        } else {
+            out_pal->text_color = (marquee_bg_luma > 140)
+                                  ? RGBA(24, 20, 48, 255)
+                                  : RGBA(255, 255, 255, 255);
         }
     }
 }

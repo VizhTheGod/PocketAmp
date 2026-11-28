@@ -1,19 +1,19 @@
-# 2TUFF.wav (Fork by Vizh)
+# PocketAmp
 
-A homebrew music player for the Sony PSP, forked from [ZaidRaed4/2TUFF.wav](https://github.com/ZaidRaed4/2TUFF.wav) with expanded codec support, a JSON custom theme engine, native Winamp Classic (`.wsz`) skin loading, and full Unicode / CJK / Vietnamese text rendering.
+A homebrew audio player for the Sony PSP, forked from [ZaidRaed4/2TUFF.wav](https://github.com/ZaidRaed4/2TUFF.wav) with expanded format support, a custom JSON theme engine, a native Winamp 2.x Classic (`.wsz`) skin loader, and full Unicode font rendering.
 
-## What is New in This Fork
+## Features
 
-* **Multi-format Audio Playback**:
-  * **MP3**: Hardware decoded via `sceMp3`.
-  * **FLAC**: Lossless decoding via `dr_flac`.
-  * **M4A (AAC)**: Hardware decoded via `sceAudiocodec`.
-  * **M4A (ALAC)**: Apple Lossless decoding support.
-* **Winamp Classic Skins (`.wsz`)**: Drop any standard Winamp 2.x `.wsz` skin archive into `themes/` and use it right away, complete with bitmap digits, spectrum/oscilloscope visualizers, scrolling title marquee, EQ panel, and side-by-side playlist window.
-* **Custom JSON Theme Engine**: Create complete custom UI layouts using a `theme.json` manifest and PNG assets. Supports spinning vinyl records, tonearms, custom progress bars, multi-page views (cover, synced lyrics, visualizer), state icons, and embedded track lists.
-* **Full UTF-8 & Fallback Font Rendering**: Renders Vietnamese, Chinese, Japanese, Korean, and other Unicode characters cleanly when `assets/fallback.ttf` is present.
-* **PNG & JPEG Cover Art**: Supports both JPEG and PNG album covers (embedded inside audio tags or placed as `cover.jpg` / `cover.png` in album folders).
-* **Custom Wallpapers**: Place 480x272 PNG backgrounds into `wallpapers/` to customize built-in themes.
+* Audio formats:
+  * MP3 hardware decoding via `sceMp3`.
+  * FLAC lossless decoding via `libFLAC` (supports 16-bit and 24-bit files, with automatic downsampling for Hi-Res 88.2 / 96 / 192 kHz tracks).
+  * M4A / AAC hardware decoding via `sceAudiocodec`, plus raw ADTS `.aac` streams.
+  * Apple Lossless (ALAC) inside `.m4a` containers.
+* Winamp 2.x Classic skins (`.wsz`): drop any `.wsz` archive into `themes/` and select it directly. The player unpacks the skin in RAM and reconstructs the 3-window layout (Main + Equalizer + Playlist) across the full 480x272 screen with a pixel Win95 font.
+* Custom JSON themes & visual options: build custom layouts via `theme.json`, use 480x272 PNG backgrounds in `wallpapers/`, enable album art blur backdrops, or override theme accent colors from the settings menu.
+* 6 sound EQ presets (`Off`, `Heavy`, `Pop`, `Jazz`, `Unique`, `Mega Bass`), switchable at any time with the PSP Note (`♪`) key or `L + R + Triangle`.
+* Full Unicode & long filename support: renders Vietnamese (both NFC and NFD), Cyrillic (UTF-8 and CP1251), Japanese, Korean, and Chinese text via `assets/fallback.ttf`, paired with a direct FAT32 LFN reader.
+* JPEG and PNG album art (embedded in tags or stored as `cover.jpg` / `cover.png` in the folder) and synced `.lrc` lyrics.
 
 ## Screenshots
 
@@ -43,10 +43,10 @@ A homebrew music player for the Sony PSP, forked from [ZaidRaed4/2TUFF.wav](http
 
 ## Installation
 
-1. Copy the app folder to `PSP/GAME/` on your Memory Stick (`ms0:`) or PSP Go internal storage (`ef0:`):
+1. Copy the `PocketAmp` folder to `PSP/GAME/` on your Memory Stick (`ms0:`) or PSP Go internal storage (`ef0:`):
 
 ```text
-ms0:/PSP/GAME/2TUFFwav/
+ms0:/PSP/GAME/PocketAmp/
   EBOOT.PBP
   assets/
     fallback.ttf
@@ -62,52 +62,53 @@ ms0:/PSP/GAME/2TUFFwav/
     retro_wave.png
 ```
 
-2. Place your music files (`.mp3`, `.flac`, `.m4a`) inside `ms0:/MUSIC/`.
-   * You can organize tracks by album folders, nested directory trees (accessible under the **TREES** tab), `.m3u` / `.m3u8` / `.pls` playlists, or loose files.
-   * For synced lyrics, place a `.lrc` file next to the audio file with the same filename (`song.flac` and `song.lrc`).
+2. Put your audio files (`.mp3`, `.flac`, `.m4a`, `.aac`) inside `ms0:/MUSIC/`.
+   * Tracks can be organized in album folders, nested directory trees (under the `TREES` tab), `.m3u` / `.m3u8` / `.pls` playlists, or placed as loose files.
+   * For synced lyrics, place a `.lrc` file next to the track with the same filename (`track.flac` and `track.lrc`).
 
-3. Launch **2TUFF.wav** from the PSP Game menu.
+3. Launch PocketAmp from the PSP XMB Game menu.
 
 ## Controls
 
 ### Library & Track List
-* **D-Pad Up / Down**: Move selection
-* **D-Pad Left / Right**: Jump page (or step out/in when browsing folder trees)
-* **Cross (X)**: Open album/folder or play selected track
-* **Circle (O)**: Go back
-* **Square**: Cycle library tabs (Albums / Playlists / Trees)
-* **Triangle**: Open Settings (change Themes, Fonts, Wallpapers, Cover Styles)
-* **Select**: Toggle Favorite on the highlighted track (or open Controls help in top-level Library)
-* **L + Square**: Toggle Shuffle
+* `D-Pad Up / Down`: Move selection
+* `D-Pad Left / Right`: Page jump (or step out/in when browsing folder trees)
+* `Cross (X)`: Open selected item or start playback
+* `Circle (O)`: Go back
+* `Triangle`: Open Settings (pick Theme or Wallpaper from a scrollable list, adjust BG Dim, Accent color, Font, and Sound EQ)
+* `Square`: Switch library tabs (Albums / Playlists / Trees)
+* `Select`: Toggle Favorite star on a track (or open the Controls sheet at the top-level Library view)
+* `L + Square`: Toggle Shuffle
+* `R + Square`: Cycle Repeat mode (Off / All / One)
 
 ### Now Playing
-* **Cross (X)**: Play / Pause
-* **D-Pad Left / Right**: Seek backward / forward 5 seconds
-* **L / R Triggers**: Previous / Next track
-* **D-Pad Up / Down**: Adjust software volume (or navigate the embedded track list in split-screen themes and `.wsz` skins)
-* **Square**: Cycle views (Cover Art / Visualizer / Synced Lyrics)
-* **Triangle**: Cycle Repeat mode (Off / All / One)
-* **Select**: Favorite / Unfavorite current track
-* **Circle (O)**: Return to track list
+* `Cross (X)`: Play / Pause
+* `D-Pad Left / Right`: Seek backward / forward
+* `L / R`: Previous / Next track
+* `D-Pad Up / Down`: Adjust software volume (or scroll the track list in split-screen themes and `.wsz` skins)
+* `Triangle`: Switch view (Cover / Lyrics / Visualizer)
+* `Square`: Open the Track Queue overlay (or browse tracks directly inside the `.wsz` Playlist window)
+* `Select`: Toggle Favorite on the current track
+* `Note (♪)` or `L + R + Triangle`: Cycle EQ preset (`Off`, `Heavy`, `Pop`, `Jazz`, `Unique`, `Mega Bass`)
+* `L + R + Select`: Hot-reload active theme from storage
+* `Circle (O)`: Return to track list
 
-## Adding Winamp Skins (`.wsz`) and Wallpapers
+## Winamp Skins (`.wsz`) & Wallpapers
 
-### Winamp 2.x Skins (`.wsz`)
-You do not need to extract or convert `.wsz` files:
-1. Download any classic Winamp 2.x skin (`.wsz` format, for example from the Winamp Skin Museum).
-2. Copy the `.wsz` file directly into `ms0:/PSP/GAME/2TUFFwav/themes/`.
-3. Open **Settings** (Triangle) in the player and cycle the **THEME** option to select your `.wsz` skin.
+### Adding Winamp 2.x Skins
+No conversion or extraction is required:
+1. Grab any standard Winamp 2.x `.wsz` skin archive.
+2. Copy the `.wsz` file into `ms0:/PSP/GAME/PocketAmp/themes/`.
+3. Press `Triangle` in the player to open Settings, select `THEME`, and pick your `.wsz` file from the list.
 
-### Custom Wallpapers
-1. Prepare a `480x272` PNG image.
-2. Copy it into `ms0:/PSP/GAME/2TUFFwav/wallpapers/`.
-3. Open **Settings** (Triangle) and cycle the **WALLPAPER** option when using any built-in theme.
+### Adding Custom Wallpapers
+1. Save a `480x272` PNG image into `ms0:/PSP/GAME/PocketAmp/wallpapers/`.
+2. Open Settings (`Triangle`) and choose it under `WALLPAPER` (or select `ALBUM ART` to use a blurred backdrop of the current album cover).
 
-## Creating a Custom JSON Theme
+## Custom JSON Themes
 
-In addition to built-in palettes and `.wsz` skins, you can build custom layouts by creating a folder under `themes/<your_theme_name>/` containing a `theme.json` file and your PNG assets.
+To build a custom layout, create a folder in `themes/<your_theme>/` with a `theme.json` file and PNG assets. All coordinates map directly to the PSP screen (`480x272`).
 
-### Folder Layout
 ```text
 themes/my_theme/
   theme.json
@@ -120,8 +121,7 @@ themes/my_theme/
     pause_on.png
 ```
 
-### Example `theme.json` Structure
-All screen coordinates use the native PSP resolution of `480x272`.
+### Example `theme.json`
 
 ```json
 {
@@ -213,34 +213,34 @@ All screen coordinates use the native PSP resolution of `480x272`.
 }
 ```
 
-### Supported Element Types in `now_playing.elements`
-* **`image`**: Draws a PNG sprite. Supports `x`, `y`, `w`, `h`, `alpha` (0 to 255), and rotation via `spin_rpm` and `spin_when_playing`.
-* **`album_art`**: Renders the current track cover art. Supports `circle` (true/false), `radius` (rounded corners), `shadow`, `dither`, `spin_rpm`, `spin_when_playing`, and `fallback`.
-* **`rect`**: Draws a solid or rounded rectangle (`x`, `y`, `w`, `h`, `radius`, `color`, `shadow`).
-* **`text`**: Renders dynamic text strings.
+### Supported Element Types (`now_playing.elements`)
+* `image`: PNG sprite with `x`, `y`, `w`, `h`, `alpha` (0-255), and optional turntable rotation (`spin_rpm`, `spin_when_playing`).
+* `album_art`: Current track cover art with `circle`, `radius`, `shadow`, `dither`, `spin_rpm`, `spin_when_playing`, and `fallback`.
+* `rect`: Solid or rounded rectangle (`x`, `y`, `w`, `h`, `radius`, `color`, `shadow`).
+* `text`: Dynamic text label.
   * Placeholders: `{title}`, `{artist}`, `{album}`, `{elapsed}`, `{duration}`, `{codec}`, `{sample_rate_khz_tag}`, `{clock}`, `{battery}`, `{track_num}`, `{track_total}`.
-  * Properties: `face` (`sans`, `serif`, `mono`, `gramo`, `hand`), `font` (`sm`, `md`, `lg`), `color`, `scale`, `align` (`left`, `center`, `right`), `max_w`, `scroll` (true/false), `shadow`.
-* **`progress_bar`**: Renders the playback seek bar. Supports `bg_color`, `fill_color`, `rounded`, `thumb_image` (`thumb_w`, `thumb_h`) or circle thumb (`thumb_radius`, `thumb_color`, `halo_radius`, `halo_color`).
-* **`state_icon`**: Displays different PNG sprites based on player state (`bind`: `"playback"`, `"favorite"`, `"shuffle"`, `"repeat"`).
-* **`track_list`**: Embeds an interactive playlist right on the Now Playing screen (see `themes/gramophone_noir/theme.json` for a complete example).
-* **`lyrics`**: Displays synced `.lrc` lyrics (`x`, `y`, `w`, `h`, `color`, `active_color`, `align`, `empty_text`).
-* **`visualizer`**: Embeds a real-time spectrum or waveform visualizer (`style`: `"bars"` or `"wave"`, `bars`, `gap`, `color`, `peak_color`).
-* **`page_dots`**: Indicator dots when using multiple views (`"view": "cover"`, `"view": "lyrics"`, `"view": "viz"` toggled with Square).
+  * Properties: `face` (`sans`, `serif`, `mono`, `gramo`, `hand`), `font` (`sm`, `md`, `lg`), `color`, `scale`, `align` (`left`, `center`, `right`), `max_w`, `scroll`, `shadow`.
+* `progress_bar`: Seek bar with `bg_color`, `fill_color`, `rounded`, `thumb_image` (`thumb_w`, `thumb_h`) or circle thumb (`thumb_radius`, `thumb_color`, `halo_radius`, `halo_color`).
+* `state_icon`: State-bound sprite (`bind`: `"playback"`, `"favorite"`, `"shuffle"`, `"repeat"`).
+* `track_list`: Interactive playlist embedded in the Now Playing screen (see `themes/gramophone_noir/theme.json`).
+* `lyrics`: Synced `.lrc` lyrics display (`x`, `y`, `w`, `h`, `color`, `active_color`, `align`, `empty_text`).
+* `visualizer`: Real-time spectrum or oscilloscope (`style`: `"bars"` or `"wave"`, `bars`, `gap`, `color`, `peak_color`).
+* `page_dots`: View indicator dots when toggling between `"view": "cover"`, `"view": "lyrics"`, and `"view": "viz"` with `Triangle`.
 
-Check the included folders inside `themes/` (`gramophone_noir`, `vinyl_card`, `winamp_modern`, `win95_cdplayer`, `cyberpunk`) for complete working templates.
+Refer to the bundled themes in `themes/` (`gramophone_noir`, `vinyl_card`, `winamp_modern`, `win95_cdplayer`, `cyberpunk`) for full examples.
 
 ## Building from Source
 
-Requires [PSPDEV](https://pspdev.github.io/) toolchain installed with `psp-config` in your `PATH`:
+With the [PSPDEV](https://pspdev.github.io/) toolchain installed and `psp-config` in your `PATH`:
 
 ```bash
 ./build.sh
 ```
 
-This compiles the source and produces `EBOOT.PBP` in the project root.
+This builds the source and outputs `EBOOT.PBP` in the repository root.
 
 ## Credits
 
-* Original **2TUFF.wav** concept, UI, and engine by [ZaidRaed4](https://github.com/ZaidRaed4/2TUFF.wav).
-* Fork features (FLAC/M4A/ALAC decoding, JSON Theme Engine, Winamp `.wsz` loader, Unicode font fallback) by **Vizh**.
-* Third-party libraries and font licenses are documented in [licenses/README.md](licenses/README.md).
+* Original 2TUFF.wav player and engine by [ZaidRaed4](https://github.com/ZaidRaed4/2TUFF.wav).
+* PocketAmp expansion (`libFLAC` Hi-Res support, M4A/AAC/ALAC decoding, EQ presets, JSON theme engine, full-screen Winamp `.wsz` loader, FAT32 LFN & Unicode font rendering) by Vizh.
+* Font and library licenses are listed in [licenses/README.md](licenses/README.md).

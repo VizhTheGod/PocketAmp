@@ -448,7 +448,7 @@ void scr_nowplaying(void)
         status_col = (status_col & 0x00FFFFFFu) | (a << 24);
     }
 
-    ui_statusbar("2TUFF.WAV", "NOW PLAYING");
+    ui_statusbar("POCKETAMP", "NOW PLAYING");
 
     snprintf(buf, sizeof(buf), "TRK %02d/%02d", g_app.np_index + 1, r->track_count);
     text_put(F_SM, PAD, CONTENT_TOP, TH.ink_dim, buf);

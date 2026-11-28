@@ -115,7 +115,8 @@ void text_init(void)
     g_ft_ready = 0;
     if (FT_Init_FreeType(&g_ft_lib) == 0) {
         if (FT_New_Face(g_ft_lib, "assets/fallback.ttf", 0, &g_ft_face) != 0)
-            FT_New_Face(g_ft_lib, "ms0:/PSP/GAME/2TUFFwav/assets/fallback.ttf", 0, &g_ft_face);
+            if (FT_New_Face(g_ft_lib, "ms0:/PSP/GAME/PocketAmp/assets/fallback.ttf", 0, &g_ft_face) != 0)
+                FT_New_Face(g_ft_lib, "ms0:/PSP/GAME/2TUFFwav/assets/fallback.ttf", 0, &g_ft_face);
         if (g_ft_face) {
             g_ft_tex = tex_create(FT_COLS * FT_CELL_W, FT_ROWS * FT_CELL_H);
             if (g_ft_tex) {

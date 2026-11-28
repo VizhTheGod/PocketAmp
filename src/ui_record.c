@@ -158,7 +158,7 @@ void scr_record(void)
         g_app.rec_top = g_app.rec_sel - REC_VISIBLE + 1;
     if (g_app.rec_top < 0) g_app.rec_top = 0;
 
-    ui_statusbar("2TUFF.WAV", r->is_playlist ? "PLAYLIST" : "ALBUM");
+    ui_statusbar("POCKETAMP", r->is_playlist ? "PLAYLIST" : "ALBUM");
 
     ui_frame(PAD - 1, CONTENT_TOP - 1, REC_ART + 2, REC_ART + 2);
     if (g_app.rec_thumb_tex) {

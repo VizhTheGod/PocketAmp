@@ -30,7 +30,7 @@
         },
         {
           "type": "text",
-          "content": "2TUFF.WAV // {codec} {sample_rate}HZ {bit_depth}BIT",
+          "content": "POCKETAMP // {codec} {sample_rate}HZ {bit_depth}BIT",
           "x": 14, "y": 4, "max_w": 300,
           "color": "#00E5FF",
           "scale": 1,
