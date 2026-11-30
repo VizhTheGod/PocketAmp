@@ -244,3 +244,11 @@ This builds the source and outputs `EBOOT.PBP` in the repository root.
 * Original 2TUFF.wav player and engine by [ZaidRaed4](https://github.com/ZaidRaed4/2TUFF.wav).
 * PocketAmp expansion (`libFLAC` Hi-Res support, M4A/AAC/ALAC decoding, EQ presets, JSON theme engine, full-screen Winamp `.wsz` loader, FAT32 LFN & Unicode font rendering) by Vizh.
 * Font and library licenses are listed in [licenses/README.md](licenses/README.md).
+
+## License
+
+PocketAmp is released under the **PocketAmp Non-Commercial Attribution License** ([LICENSE](LICENSE)):
+* Free to use, modify, fork, and share for personal and non-commercial community purposes.
+* **Mandatory attribution**: Any fork, redistribution, or derivative work must clearly credit **Vizh** ([github.com/VizhTheGod/PocketAmp](https://github.com/VizhTheGod/PocketAmp)) and original base author **ZaidRaed4**.
+* **Strictly non-commercial**: Selling this software, placing it behind paywalls, or bundling it on pre-loaded memory cards/consoles for profit is strictly prohibited without prior written permission from **Vizh**.
+
