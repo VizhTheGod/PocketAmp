@@ -139,9 +139,9 @@ body.modal-open {
 .site-footer code {
   font-family: var(--font-mono);
   font-size: 0.88em;
-  padding: 1px 5px;
+  padding: 1px 6px;
   background: var(--paper-tint);
-  border: 1px dashed rgba(36, 33, 30, 0.35);
+  border: 1.5px solid rgba(36, 33, 30, 0.28);
 }
 
 .header-actions {
@@ -327,25 +327,24 @@ body.modal-open {
 
 .doodle .tag-btn {
   min-height: 36px;
-  padding: 3px 11px;
+  padding: 2px 11px;
   font-size: 0.84rem;
-  background-color: transparent;
+  background-color: var(--paper-card);
   color: var(--ink);
   cursor: pointer;
-  border: 2px dashed rgba(36, 33, 30, 0.45);
-  border-image: none;
-  transition: transform 0.1s ease, background-color 0.12s ease, border-style 0.12s ease;
+  border-style: solid;
+  border-width: 6px;
+  border-image: url(vendor/doodle/button.svg) 10 10 10 10 stretch stretch;
+  transition: transform 0.1s ease, background-color 0.12s ease;
 }
 
 .doodle .tag-btn:hover {
   background-color: var(--paper-tint);
-  border-color: var(--ink);
   transform: translateY(-1px);
 }
 
 .doodle .tag-btn.is-active {
   background-color: var(--mark-coral);
-  border: 2px solid var(--ink);
   font-weight: 700;
 }
 
@@ -674,17 +673,16 @@ body.modal-open {
 }
 
 .doodle .thumb-btn {
-  padding: 4px 10px;
+  padding: 3px 10px;
   font-size: 0.8rem;
-  border: 2px dashed rgba(36, 33, 30, 0.5);
-  border-image: none;
+  border-style: solid;
+  border-width: 6px;
+  border-image: url(vendor/doodle/button.svg) 10 10 10 10 stretch stretch;
   background: var(--paper-card);
   cursor: pointer;
 }
 
 .doodle .thumb-btn.is-active {
-  border-style: solid;
-  border-color: var(--ink);
   background: var(--mark-yellow);
   font-weight: 700;
 }
@@ -763,7 +761,7 @@ body.modal-open {
   gap: 8px;
   padding: 6px 8px;
   background: var(--paper-tint);
-  border: 1.5px dashed var(--ink);
+  border: 2px solid var(--ink);
   flex-wrap: wrap;
 }
 
