@@ -1,0 +1,77 @@
+name: "Submit a Theme / Winamp Skin / Wallpaper"
+description: "Share a Winamp .wsz skin, custom JSON theme, or 480x272 wallpaper with the PocketAmp Theme Hub (no Git needed!)."
+title: "[Theme] "
+labels: ["theme-submission"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing with the **PocketAmp** community!
+        Just fill in the details below and drag-and-drop your theme file + PSP screenshot(s) into the box at the bottom. We'll review and publish it to the [PocketAmp Theme & Skin Hub](https://vizhthegod.github.io/PocketAmp/).
+
+        *(Developers comfortable with Git can also open a Pull Request directly against the `gh-pages` branch.)*
+
+  - type: input
+    id: theme_name
+    attributes:
+      label: Theme / Skin Name
+      description: What should this theme be called on the hub?
+      placeholder: "e.g. Evangelion - Rei Ayanami, Vinyl Card, Retro Wave"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: theme_type
+    attributes:
+      label: Type
+      description: Choose the format of your submission.
+      options:
+        - "Winamp Skin (.wsz)"
+        - "JSON Theme (.zip folder with theme.json)"
+        - "Wallpaper (480x272 .png)"
+    validations:
+      required: true
+
+  - type: input
+    id: author
+    attributes:
+      label: Author / Credit
+      description: Your name/handle, or credit to the original Winamp skin creator if you're sharing a classic skin.
+      placeholder: "e.g. YourName (or Original Skin Author)"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: tags
+    attributes:
+      label: Style Tags
+      description: Pick all style tags that fit your theme.
+      options:
+        - label: Anime
+        - label: Y2K
+        - label: Retro
+        - label: Frutiger Aero
+        - label: Minimal
+        - label: Cyberpunk
+        - label: Game
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Upload Theme File & PSP Screenshot(s)
+      description: |
+        Drag and drop BOTH of the following directly into this box:
+        1. Your theme file (`.wsz`, `.zip` containing your JSON theme folder, or `480x272` `.png` wallpaper).
+        2. At least one screenshot (`480x272` direct capture or a photo running on a real PSP).
+      placeholder: "Drag and drop your .wsz / .zip / .png file and preview screenshot(s) here..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes or Source Link (Optional)
+      description: Any extra notes, credits, or original archive link (e.g. Winamp Skin Museum URL).
+      placeholder: "Optional notes, license, or link..."
+    validations:
+      required: false
