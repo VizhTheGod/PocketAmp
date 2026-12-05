@@ -5,10 +5,11 @@
 #include "metacache.h"
 
 #define MC_MAGIC   0x434D5432u 
-#define MC_VERSION 4u
+#define MC_VERSION 5u
 #define MC_PATH    512
 #define MC_STR     256
-#define MC_MAX     8000         
+#define MC_MAX     8000
+#define MC_FMAX    2000
 
 typedef struct {
     char path[MC_PATH];
@@ -22,14 +23,28 @@ typedef struct {
     int  duration_sec;
 } McEntry;
 
-static McEntry *g_ent   = NULL;
-static int      g_count = 0;
-static int      g_cap   = 0;
-static int     *g_hash  = NULL;  
-static int      g_hcap  = 0;
-static int      g_dirty = 0;
-static int      g_ready = 0;
-static char     g_file[256] = "ms0:/PSP/GAME/PocketAmp/meta.cache";
+typedef struct {
+    char          dir_path[MC_PATH];
+    unsigned int  folder_hash;
+    unsigned int  track_count;
+    unsigned char is_playlist;
+} McFolder;
+
+static McEntry  *g_ent    = NULL;
+static int       g_count  = 0;
+static int       g_cap    = 0;
+static int      *g_hash   = NULL;
+static int       g_hcap   = 0;
+
+static McFolder *g_fent   = NULL;
+static int       g_fcount = 0;
+static int       g_fcap   = 0;
+static int      *g_fhash  = NULL;
+static int       g_fhcap  = 0;
+
+static int       g_dirty  = 0;
+static int       g_ready  = 0;
+static char      g_file[256] = "ms0:/PSP/GAME/PocketAmp/meta.cache";
 
 static void scopy(char *dst, int sz, const char *src)
 {
@@ -121,7 +136,69 @@ static int ensure_cap(void)
     return 1;
 }
 
+static void fhash_add(int idx)
+{
+    unsigned int h;
+    if (!g_fhash || g_fhcap == 0) return;
+    h = fnv_str(g_fent[idx].dir_path) & (unsigned int)(g_fhcap - 1);
+    while (g_fhash[h]) h = (h + 1) & (unsigned int)(g_fhcap - 1);
+    g_fhash[h] = idx + 1;
+}
+
+static int fhash_find(const char *dir_path)
+{
+    unsigned int h;
+    if (!g_fhash || g_fhcap == 0) return -1;
+    h = fnv_str(dir_path) & (unsigned int)(g_fhcap - 1);
+    while (g_fhash[h]) {
+        int idx = g_fhash[h] - 1;
+        if (strcmp(g_fent[idx].dir_path, dir_path) == 0) return idx;
+        h = (h + 1) & (unsigned int)(g_fhcap - 1);
+    }
+    return -1;
+}
+
+static void fhash_rebuild(int newcap)
+{
+    int i;
+    free(g_fhash);
+    g_fhash = (int *)calloc((size_t)newcap, sizeof(int));
+    g_fhcap = g_fhash ? newcap : 0;
+    if (!g_fhash) return;
+    for (i = 0; i < g_fcount; i++) fhash_add(i);
+}
+
+static int ensure_fcap(void)
+{
+    if (g_fcount < g_fcap) {
+        if (g_fhcap < (g_fcount + 1) * 2) {
+            int hc = g_fhcap ? g_fhcap : 128;
+            while (hc < (g_fcount + 1) * 2) hc <<= 1;
+            fhash_rebuild(hc);
+        }
+        return 1;
+    }
+    {
+        int ncap = g_fcap ? g_fcap * 2 : 64;
+        McFolder *n = (McFolder *)realloc(g_fent, (size_t)ncap * sizeof(McFolder));
+        if (!n) return 0;
+        g_fent = n; g_fcap = ncap;
+    }
+    {
+        int hc = g_fhcap ? g_fhcap : 128;
+        while (hc < g_fcap * 2) hc <<= 1;
+        fhash_rebuild(hc);
+    }
+    return 1;
+}
+
 typedef struct { const unsigned char *b; long n, p; int ok; } Rd;
+
+static unsigned int rd8(Rd *r)
+{
+    if (!r->ok || r->p + 1 > r->n) { r->ok = 0; return 0; }
+    return (unsigned int)r->b[r->p++];
+}
 
 static unsigned int rd32(Rd *r)
 {
@@ -177,6 +254,13 @@ static void w32(Wr *w, unsigned int v)
     w->b[w->n++] = (unsigned char)((v >> 8) & 0xff);
     w->b[w->n++] = (unsigned char)((v >> 16) & 0xff);
     w->b[w->n++] = (unsigned char)((v >> 24) & 0xff);
+}
+
+static void w8(Wr *w, unsigned int v)
+{
+    wneed(w, 1);
+    if (!w->ok) return;
+    w->b[w->n++] = (unsigned char)(v & 0xff);
 }
 
 static void w16(Wr *w, unsigned int v)
@@ -274,6 +358,39 @@ void metacache_load(void)
         g_count++;
     }
 
+    if (r.ok && r.p + 4 <= r.n) {
+        unsigned int fcnt = rd32(&r);
+        if (r.ok && fcnt > 0 && fcnt <= MC_FMAX) {
+            g_fcap = (int)fcnt < 64 ? 64 : (int)fcnt;
+            g_fent = (McFolder *)malloc((size_t)g_fcap * sizeof(McFolder));
+            if (g_fent) {
+                int hc = 128;
+                while (hc < g_fcap * 2) hc <<= 1;
+                g_fhash = (int *)calloc((size_t)hc, sizeof(int));
+                g_fhcap = g_fhash ? hc : 0;
+                for (i = 0; i < fcnt && r.ok; i++) {
+                    char dpath[MC_PATH];
+                    unsigned int fhash, tcnt, ispl;
+                    McFolder *fe;
+                    rdstr(&r, dpath, MC_PATH);
+                    fhash = rd32(&r);
+                    tcnt  = rd32(&r);
+                    ispl  = rd8(&r);
+                    if (!r.ok || !dpath[0]) continue;
+                    fe = &g_fent[g_fcount];
+                    scopy(fe->dir_path, MC_PATH, dpath);
+                    fe->folder_hash = fhash;
+                    fe->track_count = tcnt;
+                    fe->is_playlist = (unsigned char)(ispl ? 1 : 0);
+                    fhash_add(g_fcount);
+                    g_fcount++;
+                }
+            } else {
+                g_fcap = 0;
+            }
+        }
+    }
+
     free(buf);
     g_dirty = 0;
 }
@@ -299,6 +416,13 @@ void metacache_save(void)
         w32(&w, (unsigned int)g_ent[i].year);
         w32(&w, (unsigned int)g_ent[i].duration_sec);
     }
+    w32(&w, (unsigned int)g_fcount);
+    for (i = 0; i < g_fcount; i++) {
+        wstr(&w, g_fent[i].dir_path);
+        w32(&w, g_fent[i].folder_hash);
+        w32(&w, g_fent[i].track_count);
+        w8(&w, (unsigned int)g_fent[i].is_playlist);
+    }
     if (!w.ok) { free(w.b); return; }
 
     fd = sceIoOpen(g_file, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
@@ -312,17 +436,20 @@ void metacache_save(void)
 
 void metacache_free(void)
 {
-    free(g_ent);  g_ent = NULL;  g_count = 0; g_cap = 0;
-    free(g_hash); g_hash = NULL; g_hcap = 0;
-    g_dirty = 0;  g_ready = 0;
+    free(g_ent);   g_ent = NULL;   g_count = 0;  g_cap = 0;
+    free(g_hash);  g_hash = NULL;  g_hcap = 0;
+    free(g_fent);  g_fent = NULL;  g_fcount = 0; g_fcap = 0;
+    free(g_fhash); g_fhash = NULL; g_fhcap = 0;
+    g_dirty = 0;   g_ready = 0;
 }
 
-int metacache_get(const char *path, TrackMeta *out)
+int metacache_get_stat(const char *path, unsigned int size, unsigned int mtime, TrackMeta *out)
 {
-    unsigned int size, mtime;
     int idx;
-    if (!g_ready) return 0;
-    if (!stat_key(path, &size, &mtime)) return 0;
+    if (!g_ready || !path || !path[0] || !out) return 0;
+    if (size == 0 && mtime == 0) {
+        if (!stat_key(path, &size, &mtime)) return 0;
+    }
     idx = hash_find(path);
     if (idx < 0) return 0;
     if (g_ent[idx].size != size || g_ent[idx].mtime != mtime) return 0;
@@ -336,13 +463,14 @@ int metacache_get(const char *path, TrackMeta *out)
     return 1;
 }
 
-void metacache_put(const char *path, const TrackMeta *in)
+void metacache_put_stat(const char *path, unsigned int size, unsigned int mtime, const TrackMeta *in)
 {
-    unsigned int size, mtime;
     int idx;
-    if (!g_ready) return;
+    if (!g_ready || !path || !path[0] || !in) return;
     if ((int)strlen(path) >= MC_PATH) return;
-    if (!stat_key(path, &size, &mtime)) return;
+    if (size == 0 && mtime == 0) {
+        if (!stat_key(path, &size, &mtime)) return;
+    }
 
     idx = hash_find(path);
     if (idx < 0) {
@@ -360,5 +488,55 @@ void metacache_put(const char *path, const TrackMeta *in)
     g_ent[idx].track_no     = in->track_no;
     g_ent[idx].year         = in->year;
     g_ent[idx].duration_sec = in->duration_sec;
+    g_dirty = 1;
+}
+
+int metacache_get(const char *path, TrackMeta *out)
+{
+    return metacache_get_stat(path, 0, 0, out);
+}
+
+void metacache_put(const char *path, const TrackMeta *in)
+{
+    metacache_put_stat(path, 0, 0, in);
+}
+
+int metacache_folder_get(const char *dir_path, unsigned int folder_hash,
+                         unsigned int track_count, int *out_is_playlist)
+{
+    int idx;
+    if (!g_ready || !dir_path || !dir_path[0]) return 0;
+    idx = fhash_find(dir_path);
+    if (idx < 0) return 0;
+    if (g_fent[idx].folder_hash != folder_hash ||
+        g_fent[idx].track_count != track_count)
+        return 0;
+    if (out_is_playlist) *out_is_playlist = (int)g_fent[idx].is_playlist;
+    return 1;
+}
+
+void metacache_folder_put(const char *dir_path, unsigned int folder_hash,
+                          unsigned int track_count, int is_playlist)
+{
+    int idx;
+    unsigned char pl = is_playlist ? 1 : 0;
+    if (!g_ready || !dir_path || !dir_path[0]) return;
+    if ((int)strlen(dir_path) >= MC_PATH) return;
+
+    idx = fhash_find(dir_path);
+    if (idx < 0) {
+        if (g_fcount >= MC_FMAX) return;
+        if (!ensure_fcap()) return;
+        idx = g_fcount++;
+        scopy(g_fent[idx].dir_path, MC_PATH, dir_path);
+        fhash_add(idx);
+    } else if (g_fent[idx].folder_hash == folder_hash &&
+               g_fent[idx].track_count == track_count &&
+               g_fent[idx].is_playlist == pl) {
+        return;
+    }
+    g_fent[idx].folder_hash = folder_hash;
+    g_fent[idx].track_count = track_count;
+    g_fent[idx].is_playlist = pl;
     g_dirty = 1;
 }

@@ -10,6 +10,9 @@ typedef struct {
     char artist[NAME_LEN];
     int  track_no;
     int  duration_sec;
+    unsigned int  filesize;
+    unsigned int  mtime_sig;
+    unsigned char meta_ok;
 } Track;
 
 typedef struct {
@@ -22,6 +25,7 @@ typedef struct {
     int  meta_loaded;
     Track *tracks;
     int  track_count;
+    int  track_cap;
 } Record;
 
 #define MAX_TREE_DEPTH 16
@@ -47,5 +51,7 @@ int  library_scan(Library *lib, const char *const *roots, int nroots);
 void library_free(Library *lib);
 
 void record_load_metadata(Record *rec);
+void record_load_metadata_cached(Record *rec);
+int  record_load_metadata_step(Record *rec, int vis_top, int vis_rows, int budget);
 
 #endif

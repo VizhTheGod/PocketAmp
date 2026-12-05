@@ -1706,9 +1706,12 @@ static void compose_wsz_playlist_window(WszSurface *bg,
         int r_bw = (pledit->w >= 51) ? 20 : 12;
         int r_sx = 31;
         int body_h = ph - 20 - 38; /* 272 - 58 = 214 */
-        int left_bot_w  = 84;
-        int right_bot_w = pw - left_bot_w; /* 84 */
-        int right_bot_sx = (pledit->w >= 275) ? (275 - right_bot_w) : 126;
+        int left_bot_w   = (pw >= 150) ? 100 : (pw / 2);
+        int right_bot_w  = (pw >= 150) ? 50  : (pw - left_bot_w);
+        int mid_bot_w    = pw - left_bot_w - right_bot_w; /* 18 when pw == 168 */
+        int right_bot_sx = (pledit->w >= 275) ? (275 - right_bot_w) : (pledit->w - right_bot_w);
+        int fill_sx      = (pledit->w >= 204) ? 179 : 126;
+        int fill_sy      = (pledit->w >= 204) ? 0   : 72;
         int mid_x = (pw - 100) / 2; /* 34 */
         int tile_l = mid_x - 25;    /* 9 */
         int tile_r = pw - 25 - (mid_x + 100); /* 9 */
@@ -1732,11 +1735,15 @@ static void compose_wsz_playlist_window(WszSurface *bg,
         wsz_tile_nn(bg, px + pw - r_bw, py + 20, r_bw, body_h, pledit, r_sx, 42, r_bw, 29);
 
         /* 4. Bottom Control Bar (h = 38, at y = 234..272):
-         *    Left (0, 72, 84x38) & Right (191, 72, 84x38) */
-        wsz_blit_nn(bg, px,              py + ph - 38, left_bot_w,  38,
-                    pledit, 0,            72, left_bot_w,  38);
-        wsz_blit_nn(bg, px + left_bot_w, py + ph - 38, right_bot_w, 38,
-                    pledit, right_bot_sx, 72, right_bot_w, 38);
+         *    Left (0, 72, 100x38: ADD/REM/SEL), Middle filler (179, 0, 25x38),
+         *    Right (225, 72, 50x38: LIST + resize corner) */
+        wsz_blit_nn(bg, px,                    py + ph - 38, left_bot_w,  38,
+                    pledit, 0,                 72, left_bot_w,  38);
+        if (mid_bot_w > 0)
+            wsz_tile_nn(bg, px + left_bot_w,   py + ph - 38, mid_bot_w,   38,
+                        pledit, fill_sx,       fill_sy, 25, 38);
+        wsz_blit_nn(bg, px + pw - right_bot_w, py + ph - 38, right_bot_w, 38,
+                    pledit, right_bot_sx,      72, right_bot_w, 38);
         return;
     }
 
@@ -1843,12 +1850,12 @@ static ThemeElement *wsz_push_elem(ElemType type, ElemView view,
     return el;
 }
 
-static void wsz_add_text_elem_scaled(ElemView view, int x, int y, int max_w,
-                                     Font font, float scale, TextAlign align,
-                                     uint32_t col, int scroll, const char *content)
+static ThemeElement *wsz_add_text_elem_scaled(ElemView view, int x, int y, int max_w,
+                                              Font font, float scale, TextAlign align,
+                                              uint32_t col, int scroll, const char *content)
 {
     ThemeElement *el = wsz_push_elem(ELEM_TEXT, view, x, y, max_w, font_ch(font));
-    if (!el) return;
+    if (!el) return NULL;
     strncpy(el->content, content, sizeof(el->content) - 1);
     el->font          = font;
     el->face_override = FACE_WIN95;
@@ -1859,6 +1866,7 @@ static void wsz_add_text_elem_scaled(ElemView view, int x, int y, int max_w,
     el->align         = align;
     el->scroll        = scroll;
     el->shadow        = 0;
+    return el;
 }
 
 static void apply_wsz_screen_palette(ThemeScreenCfg *cfg,
@@ -1915,7 +1923,7 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
     Texture *cb_play = NULL, *cb_pause = NULL, *cb_stop = NULL;
     Texture *shuf_on = NULL, *shuf_off = NULL;
     ThemeElement *el;
-    uint32_t marquee_col, kbps_col, khz_col, pl_time_col;
+    uint32_t marquee_col, kbps_col, khz_col;
     int has_eq_bmp = 0;
     int ox = WSZ_MAIN_X;
     int oy = WSZ_MAIN_Y;
@@ -1968,11 +1976,10 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
     /* Load viscolor.txt, pledit.txt & text.bmp glyph color */
     wsz_load_palette_from_zip(wsz_path, &main_bmp, &pal);
 
-    /* Ensure >= 75 luminance contrast for Marquee, kbps, kHz & Playlist bottom time box */
+    /* Ensure >= 75 luminance contrast for Marquee, kbps & kHz */
     marquee_col = pick_wsz_text_color(&main_bmp, 111, 24, 152, 13, pal.text_color, &pal);
     kbps_col    = pick_wsz_text_color(&main_bmp, 111, 42, 24,  10, pal.text_color, &pal);
     khz_col     = pick_wsz_text_color(&main_bmp, 156, 42, 18,  10, pal.text_color, &pal);
-    pl_time_col = pick_wsz_text_color(&pledit,   200, 82, 24,  10, pal.pl_normal,  &pal);
 
     /* Composite 1:1 480x272 3-window desktop (Main + EQ + Playlist) */
     np_bg     = build_wsz_nowplaying_bg(&main_bmp, &titlebar, &eqmain, &pledit,
@@ -2068,18 +2075,21 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
     }
 
     /* 6. Song Title Marquee (111, 25, max_w = 152) + kbps (111, 42) + kHz (156, 42) */
-    wsz_add_text_elem_scaled(EVIEW_ALL,
-                             ox + WSZ_SX(111), oy + WSZ_SY(25), WSZ_SX(152),
-                             F_SM, 0.75f, ALIGN_LEFT, marquee_col, 1,
-                             "{track}. {artist} - {title}");
-    wsz_add_text_elem_scaled(EVIEW_ALL,
-                             ox + WSZ_SX(111), oy + WSZ_SY(42), WSZ_SX(24),
-                             F_SM, 0.65f, ALIGN_LEFT, kbps_col, 0,
-                             "{bitrate}");
-    wsz_add_text_elem_scaled(EVIEW_ALL,
-                             ox + WSZ_SX(156), oy + WSZ_SY(42), WSZ_SX(18),
-                             F_SM, 0.65f, ALIGN_LEFT, khz_col, 0,
-                             "{khz}");
+    el = wsz_add_text_elem_scaled(EVIEW_ALL,
+                                  ox + WSZ_SX(111), oy + WSZ_SY(25), WSZ_SX(152),
+                                  F_MD, 1.0f, ALIGN_LEFT, marquee_col, 1,
+                                  "{track}. {artist} - {title}");
+    if (el) el->shadow = 0;
+    el = wsz_add_text_elem_scaled(EVIEW_ALL,
+                                  ox + WSZ_SX(111), oy + WSZ_SY(42), WSZ_SX(24),
+                                  F_MD, 1.0f, ALIGN_LEFT, kbps_col, 0,
+                                  "{bitrate}");
+    if (el) el->shadow = 0;
+    el = wsz_add_text_elem_scaled(EVIEW_ALL,
+                                  ox + WSZ_SX(156), oy + WSZ_SY(42), WSZ_SX(18),
+                                  F_MD, 1.0f, ALIGN_LEFT, khz_col, 0,
+                                  "{khz}");
+    if (el) el->shadow = 0;
 
     /* 10. Seekbar (posbar.bmp) at (16, 72, w = 248, h = 10) with 29x10 thumb */
     el = wsz_push_elem(ELEM_PROGRESS_BAR, EVIEW_ALL,
@@ -2178,11 +2188,6 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
         for (i = 0; i < 16; i++)
             el->vis_grad[i] = pal.viscolor[2 + i];
     }
-
-    /* Playlist Bottom Bar time indicator (elapsed/total inside time box before LIST button) */
-    wsz_add_text_elem_scaled(EVIEW_ALL, WSZ_PL_X + 76, WSZ_PL_Y + 272 - 30, 44,
-                             F_SM, 0.60f, ALIGN_CENTER, pl_time_col, 0,
-                             "{elapsed}/{duration}");
 
     g_json_active = 1;
     g_wsz_active  = 1;

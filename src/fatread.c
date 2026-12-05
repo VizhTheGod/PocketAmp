@@ -829,6 +829,15 @@ int fatdir_open(FatDir *d, const char *dir)
     return 0;
 }
 
+static u32 fnv_bytes_u32(const void *p, int n)
+{
+    const u8 *b = (const u8 *)p;
+    u32 h = 2166136261u;
+    int i;
+    for (i = 0; i < n; i++) { h ^= b[i]; h *= 16777619u; }
+    return h;
+}
+
 int fatdir_read(FatDir *d, FatDirEntry *out)
 {
     if (!d || !out) return 0;
@@ -847,8 +856,9 @@ int fatdir_read(FatDir *d, FatDirEntry *out)
 
         join_short_path(out->short_path, (int)sizeof(out->short_path),
                         d->base_short_dir, out->short_name);
-        out->filesize = inf->filesize;
-        out->is_dir   = (inf->attr & FAT_FILEATTR_DIRECTORY) ? 1 : 0;
+        out->filesize  = inf->filesize;
+        out->mtime_sig = ((u32)inf->mdate << 16) | (u32)inf->mtime;
+        out->is_dir    = (inf->attr & FAT_FILEATTR_DIRECTORY) ? 1 : 0;
         return 1;
     }
 
@@ -869,10 +879,12 @@ int fatdir_read(FatDir *d, FatDirEntry *out)
 
             join_short_path(out->short_path, (int)sizeof(out->short_path),
                             d->base_short_dir, de.d_name);
-            out->filesize = (u32)de.d_stat.st_size;
-            out->is_dir   = FIO_S_ISDIR(de.d_stat.st_mode) ||
-                            FIO_SO_ISDIR(de.d_stat.st_attr) ||
-                            ((de.d_stat.st_attr & 0x10) != 0);
+            out->filesize  = (u32)de.d_stat.st_size;
+            out->mtime_sig = fnv_bytes_u32(&de.d_stat.sce_st_mtime,
+                                           (int)sizeof(de.d_stat.sce_st_mtime));
+            out->is_dir    = FIO_S_ISDIR(de.d_stat.st_mode) ||
+                             FIO_SO_ISDIR(de.d_stat.st_attr) ||
+                             ((de.d_stat.st_attr & 0x10) != 0);
             return 1;
         }
     }

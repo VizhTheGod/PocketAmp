@@ -12,9 +12,12 @@
 #include <stdio.h>
 #include <math.h>
 
+#include <opus/opusfile.h>
+
 #include "audio.h"
 #include "flac.h"
 #include "m4a.h"
+#include "opus.h"
 
 #define MP3_BUF_SIZE (16 * 1024)
 #define PCM_BUF_SIZE (9216)
@@ -50,7 +53,7 @@ static volatile int g_band_q[AUDIO_BANDS];
 enum {
     AERR_NONE = 0, AERR_OPEN, AERR_RESERVE, AERR_INIT,
     AERR_RESRC, AERR_ALLOC, AERR_THREAD, AERR_SRC, AERR_FLAC,
-    AERR_M4A, AERR_ALAC
+    AERR_M4A, AERR_ALAC, AERR_OPUS
 };
 static volatile int g_err_where = AERR_NONE;
 static volatile int g_err_code  = 0;
@@ -820,14 +823,136 @@ static void play_m4a_file(const char *path, int total)
     { int k; for (k = 0; k < AUDIO_BANDS; k++) g_band_q[k] = 0; }
 }
 
-enum { AFMT_MP3 = 0, AFMT_FLAC = 1, AFMT_M4A = 2 };
+#define OPUS_OUT_SPC 1024
+
+static void play_opus_file(const char *path, int total)
+{
+    static short __attribute__((aligned(64))) out_buf[2][OPUS_OUT_SPC * 2];
+    int buf_idx = 0;
+    float lpf = 0.0f;
+    float lpb[BAND_LP] = {0};
+    OggOpusFile *of;
+    ogg_int64_t total_pcm;
+    int err = 0, dur = 0, br, ch;
+    long long played = 0;
+
+    /* Ensure PSP CPU runs at full 333 MHz during Opus software decoding */
+    scePowerSetClockFrequency(333, 333, 166);
+
+    of = op_open_file(path, &err);
+    if (!of) {
+        set_err(AERR_OPUS, err);
+        g_state = AUDIO_STOPPED;
+        return;
+    }
+
+    total_pcm = op_pcm_total(of, -1);
+    if (total_pcm > 0)
+        dur = (int)(total_pcm / 48000);
+
+    br = (int)op_bitrate(of, -1);
+    if (br > 0) br /= 1000;
+    else        br = 128;
+
+    ch = op_channel_count(of, -1);
+
+    g_codec_fmt    = 4; /* AFMT_OPUS */
+    g_sample_rate  = 48000;
+    g_bit_depth    = 16;
+    g_bitrate_kbps = br;
+    g_channels     = (ch == 1) ? 1 : 2;
+    g_total_sec    = (total > 0) ? total : ((dur > 0) ? dur : 0);
+    g_elapsed_ms   = 0;
+    g_finished     = 0;
+    set_err(AERR_NONE, 0);
+    eq_reset_state();
+    g_state        = AUDIO_PLAYING;
+    lock(); g_seek_req = 0; unlock();
+
+    for (;;) {
+        int req, do_seek, seek_ms;
+        short *dma_buf;
+        int filled = 0, eof = 0;
+
+        lock();
+        req = g_req;
+        if (req == REQ_STOP) { g_req = REQ_NONE; unlock(); break; }
+        if (req == REQ_PLAY) { unlock(); break; }
+        if (req == REQ_PAUSE)       { g_req = REQ_NONE; g_state = AUDIO_PAUSED; }
+        else if (req == REQ_RESUME) { g_req = REQ_NONE; g_state = AUDIO_PLAYING; }
+        do_seek = g_seek_req; seek_ms = g_seek_ms; g_seek_req = 0;
+        unlock();
+
+        if (do_seek) {
+            ogg_int64_t target_pcm = (ogg_int64_t)seek_ms * 48;
+            if (target_pcm < 0) target_pcm = 0;
+            if (total_pcm > 0 && target_pcm > total_pcm) target_pcm = total_pcm;
+            if (op_pcm_seek(of, target_pcm) == 0) {
+                played = (long long)target_pcm;
+                g_elapsed_ms = seek_ms;
+                eq_reset_state();
+            }
+        }
+
+        if (g_state == AUDIO_PAUSED) { sceKernelDelayThread(12000); continue; }
+
+        dma_buf = out_buf[buf_idx];
+        while (filled < OPUS_OUT_SPC) {
+            int got = op_read_stereo(of, dma_buf + filled * 2, (OPUS_OUT_SPC - filled) * 2);
+            if (got > 0) {
+                filled += got;
+            } else if (got == 0) {
+                eof = 1;
+                break;
+            } else if (got == OP_HOLE) {
+                continue;
+            } else {
+                eof = 1;
+                break;
+            }
+        }
+
+        if (filled <= 0) {
+            if (eof) { g_finished = 1; break; }
+            sceKernelDelayThread(2000);
+            continue;
+        }
+
+        if (filled < OPUS_OUT_SPC)
+            memset(dma_buf + filled * 2, 0, (size_t)(OPUS_OUT_SPC - filled) * 2 * sizeof(short));
+
+        if (g_eq_preset != EQ_OFF)
+            apply_eq_pcm(dma_buf, filled, 48000);
+        sceKernelDcacheWritebackRange(dma_buf, OPUS_OUT_SPC * 2 * sizeof(short));
+        buf_idx ^= 1;
+
+        analyze_pcm(dma_buf, filled, &lpf, lpb);
+        {
+            int sr = src_ensure(OPUS_OUT_SPC, 48000);
+            if (sr < 0) { set_err(AERR_SRC, sr); sceKernelDelayThread(2000); continue; }
+        }
+        sceAudioSRCOutputBlocking(PSP_AUDIO_VOLUME_MAX, dma_buf);
+
+        played += filled;
+        g_elapsed_ms = (int)(played * 1000 / 48000);
+
+        if (eof) { g_finished = 1; break; }
+    }
+
+    op_free(of);
+    g_state = AUDIO_STOPPED;
+    g_level_q = 0; g_bass_q = 0;
+    { int k; for (k = 0; k < AUDIO_BANDS; k++) g_band_q[k] = 0; }
+}
+
+enum { AFMT_MP3 = 0, AFMT_FLAC = 1, AFMT_M4A = 2, AFMT_ALAC = 3, AFMT_OPUS = 4 };
 
 static int detect_audio_format(const char *path)
 {
     SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
     if (fd >= 0) {
-        unsigned char h[12];
-        int rd = sceIoRead(fd, h, 12);
+        unsigned char h[64];
+        int rd = sceIoRead(fd, h, sizeof(h));
         if (rd >= 4 && h[0] == 'f' && h[1] == 'L' && h[2] == 'a' && h[3] == 'C') {
             sceIoClose(fd);
             return AFMT_FLAC;
@@ -856,6 +981,14 @@ static int detect_audio_format(const char *path)
             sceIoClose(fd);
             return AFMT_M4A;
         }
+        if (rd >= 36 && memcmp(h, "OggS", 4) == 0) {
+            int seg = (int)h[26];
+            int off = 27 + seg;
+            if (off + 8 <= rd && memcmp(h + off, "OpusHead", 8) == 0) {
+                sceIoClose(fd);
+                return AFMT_OPUS;
+            }
+        }
         sceIoClose(fd);
     }
 
@@ -863,6 +996,8 @@ static int detect_audio_format(const char *path)
         return AFMT_FLAC;
     if (m4a_is_file(path))
         return AFMT_M4A;
+    if (opus_is_file(path))
+        return AFMT_OPUS;
     return AFMT_MP3;
 }
 
@@ -874,6 +1009,8 @@ static void play_file(const char *path, int total)
         play_flac_file(path, total);
     else if (fmt == AFMT_M4A)
         play_m4a_file(path, total);
+    else if (fmt == AFMT_OPUS)
+        play_opus_file(path, total);
     else
         play_mp3_file(path, total);
 }
@@ -1054,6 +1191,7 @@ int audio_last_error(char *out, int n)
         case AERR_FLAC:    label = "FLAC DECODE FAIL";   break;
         case AERR_M4A:     label = "M4A DECODE FAIL";    break;
         case AERR_ALAC:    label = "ALAC NOT SUPPORTED"; break;
+        case AERR_OPUS:    label = "OPUS DECODE FAIL";   break;
         default:           label = "AUDIO ERROR";        break;
     }
     if (code) snprintf(out, n, "%s (%08X)", label, (unsigned int)code);
@@ -1064,7 +1202,8 @@ int audio_last_error(char *out, int n)
 const char *audio_codec(void)
 {
     int fmt = g_codec_fmt;
-    if (fmt == 3)         return "ALAC";
+    if (fmt == AFMT_OPUS) return "OPUS";
+    if (fmt == AFMT_ALAC) return "ALAC";
     if (fmt == AFMT_FLAC) return "FLAC";
     if (fmt == AFMT_M4A)  return "AAC";
     return "MP3";

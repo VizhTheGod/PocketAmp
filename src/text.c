@@ -103,8 +103,8 @@ void text_init(void)
     F[FACE_SANS][F_MD] = F[FACE_SANS][F_SM];
 
     set_font(FACE_WIN95, F_SM, win95_sm, WIN95_SM_W, WIN95_SM_H, WIN95_SM_CW, WIN95_SM_CH, win95_sm_adv);
+    set_font(FACE_WIN95, F_MD, win95_md, WIN95_MD_W, WIN95_MD_H, WIN95_MD_CW, WIN95_MD_CH, win95_md_adv);
     set_font(FACE_WIN95, F_LG, win95_lg, WIN95_LG_W, WIN95_LG_H, WIN95_LG_CW, WIN95_LG_CH, win95_lg_adv);
-    F[FACE_WIN95][F_MD] = F[FACE_WIN95][F_SM];
 
     set_font(FACE_GRAMO, F_SM, gramo_sm, GRAMO_SM_W, GRAMO_SM_H, GRAMO_SM_CW, GRAMO_SM_CH, gramo_sm_adv);
     set_font(FACE_GRAMO, F_MD, gramo_md, GRAMO_MD_W, GRAMO_MD_H, GRAMO_MD_CW, GRAMO_MD_CH, gramo_md_adv);
@@ -415,6 +415,9 @@ static int ft_lookup_or_render(unsigned int u, Font f, int *out_slot)
     if (af == FACE_GRAMO) {
         px_sz  = (f == F_LG) ? 15 : ((f == F_MD) ? 12 : 9);
         base_y = (f == F_LG) ? 16 : ((f == F_MD) ? 13 : 10);
+    } else if (af == FACE_WIN95 && f == F_MD) {
+        px_sz  = 10;
+        base_y = 11;
     } else {
         px_sz  = (f == F_LG) ? 20 : 12;
         base_y = (f == F_LG) ? 23 : 14;
@@ -574,13 +577,18 @@ static void draw_tglyphs(Font f, int x, int y, unsigned int col,
             tex = g_ft_tex;
             cw  = FT_CELL_W;
             ch  = fn->ch;
-            flt = (af == FACE_WIN95) ? GU_NEAREST : GU_LINEAR;
+            flt = (scale < 0.99f) ? GU_LINEAR
+                                  : ((af == FACE_WIN95) ? GU_NEAREST : GU_LINEAR);
         } else {
             tex = fn->tex;
             cw  = fn->cw;
             ch  = fn->ch;
-            flt = scaled_flt ? ((af == FACE_WIN95) ? GU_NEAREST : GU_LINEAR)
-                             : ((af == FACE_SANS || af == FACE_GRAMO) ? GU_LINEAR : GU_NEAREST);
+            if (scale < 0.99f) {
+                flt = GU_LINEAR;
+            } else {
+                flt = scaled_flt ? ((af == FACE_WIN95) ? GU_NEAREST : GU_LINEAR)
+                                 : ((af == FACE_SANS || af == FACE_GRAMO) ? GU_LINEAR : GU_NEAREST);
+            }
         }
 
         v = (GVtx *)sceGuGetMemory(2 * run_n * sizeof(GVtx));
@@ -615,8 +623,21 @@ static void draw_tglyphs(Font f, int x, int y, unsigned int col,
     sceGuDisable(GU_TEXTURE_2D);
 }
 
-int font_cw(Font f) { return F[(active_face() == FACE_GRAMO) ? FACE_GRAMO : FACE_PLEX][f].cw; }
-int font_ch(Font f) { return F[(active_face() == FACE_GRAMO) ? FACE_GRAMO : FACE_PLEX][f].ch; }
+int font_cw(Font f)
+{
+    int af = active_face();
+    if (af == FACE_GRAMO) return F[FACE_GRAMO][f].cw;
+    if (af == FACE_WIN95 && f == F_MD) return F[FACE_WIN95][F_MD].cw;
+    return F[FACE_PLEX][f].cw;
+}
+
+int font_ch(Font f)
+{
+    int af = active_face();
+    if (af == FACE_GRAMO) return F[FACE_GRAMO][f].ch;
+    if (af == FACE_WIN95 && f == F_MD) return F[FACE_WIN95][F_MD].ch;
+    return F[FACE_PLEX][f].ch;
+}
 
 int text_w(Font f, const char *s)
 {

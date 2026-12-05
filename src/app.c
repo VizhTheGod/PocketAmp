@@ -8,6 +8,8 @@
 #include "id3.h"
 #include "flac.h"
 #include "m4a.h"
+#include "opus.h"
+#include "metacache.h"
 #include "audio.h"
 #include "viz.h"
 #include "favorites.h"
@@ -53,6 +55,15 @@ static Texture *load_embedded_art(const char *path, int size)
         ok = flac_read_metadata(path, &tag, NULL) && tag.has_art && tag.art_len > 0;
     if (!ok && m4a_is_file(path))
         ok = m4a_read_metadata(path, &tag, NULL) && tag.has_art && tag.art_len > 0;
+    if (!ok && opus_is_file(path)) {
+        unsigned char *obuf = NULL;
+        unsigned long olen = 0;
+        if (opus_read_cover(path, &obuf, &olen) && obuf && olen > 0) {
+            t = image_load_cover_mem(obuf, olen, size);
+            free(obuf);
+            return t;
+        }
+    }
 
     if (ok) {
         SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
@@ -158,7 +169,7 @@ void open_record_ptr(Record *r)
     if (!r) return;
 
     g_app.rec = r;
-    record_load_metadata(g_app.rec);
+    record_load_metadata_cached(g_app.rec);
     g_app.rec_sel = 0;
     g_app.rec_top = 0;
 
@@ -179,6 +190,7 @@ void open_record(int index)
 
 void go_library(void)
 {
+    metacache_save();
     if (g_app.rec_thumb_tex) { tex_free(g_app.rec_thumb_tex); g_app.rec_thumb_tex = NULL; }
     g_app.rec = NULL;
     g_app.screen = SCREEN_LIBRARY;

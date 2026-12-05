@@ -260,6 +260,12 @@ void scr_nowplaying(void)
         g_app.screen = SCREEN_LIBRARY;
         return;
     }
+    if (!r->meta_loaded) {
+        int focus = g_app.np_queue_open ? g_app.np_queue_sel : g_app.np_index;
+        int vtop = focus - 2;
+        if (vtop < 0) vtop = 0;
+        record_load_metadata_step(r, vtop, 8, 3);
+    }
     t = &r->tracks[g_app.np_index];
 
     st       = audio_state();
@@ -298,6 +304,14 @@ void scr_nowplaying(void)
 
         if (can_scrub && PRESSED(PSP_CTRL_RIGHT)) scrub_begin(+1);
         if (can_scrub && PRESSED(PSP_CTRL_LEFT))  scrub_begin(-1);
+
+        if (PRESSED(PSP_CTRL_UP) || PRESSED(PSP_CTRL_DOWN)) {
+            char toast[48];
+            audio_cycle_eq(PRESSED(PSP_CTRL_UP) ? +1 : -1);
+            config_save();
+            snprintf(toast, sizeof(toast), "SOUND: %s", audio_eq_name());
+            theme_json_set_toast(toast, 0);
+        }
     }
 
     if (HELD(PSP_CTRL_LTRIGGER) && HELD(PSP_CTRL_RTRIGGER) && PRESSED(PSP_CTRL_SELECT)) {

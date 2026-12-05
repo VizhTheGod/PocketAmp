@@ -122,6 +122,7 @@ typedef struct {
     char long_name[256];  /* Full UTF-8 VFAT LFN, e.g. "Cơn Mưa Ngang Qua.m4a" */
     char short_path[512]; /* Full 8.3 path for sceIoOpen, e.g. "ms0:/MUSIC/M4A/CONMUA~1.M4A" */
     u32  filesize;
+    u32  mtime_sig;
     int  is_dir;
 } FatDirEntry;
 

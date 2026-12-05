@@ -2,6 +2,11 @@
 
 A homebrew audio player for the Sony PSP, forked from [ZaidRaed4/2TUFF.wav](https://github.com/ZaidRaed4/2TUFF.wav) with expanded format support, a custom JSON theme engine, a native Winamp 2.x Classic (`.wsz`) skin loader, and full Unicode font rendering.
 
+## Theme & Skin Hub
+
+* **Browse & download** ready-made `.wsz` skins, custom JSON themes, and `480x272` wallpapers: [PocketAmp Theme & Skin Hub](https://vizhthegod.github.io/PocketAmp/)
+* **Submit your own** themes, skins, or wallpapers (no pull request required): [Submit via Issue Form](https://github.com/VizhTheGod/PocketAmp/issues/new?template=submit-theme.yml)
+
 ## Features
 
 * Audio formats:
@@ -9,9 +14,11 @@ A homebrew audio player for the Sony PSP, forked from [ZaidRaed4/2TUFF.wav](http
   * FLAC lossless decoding via `libFLAC` (supports 16-bit and 24-bit files, with automatic downsampling for Hi-Res 88.2 / 96 / 192 kHz tracks).
   * M4A / AAC hardware decoding via `sceAudiocodec`, plus raw ADTS `.aac` streams.
   * Apple Lossless (ALAC) inside `.m4a` containers.
-* Winamp 2.x Classic skins (`.wsz`): drop any `.wsz` archive into `themes/` and select it directly. The player unpacks the skin in RAM and reconstructs the 3-window layout (Main + Equalizer + Playlist) across the full 480x272 screen with a pixel Win95 font.
+  * Opus decoding via `libopusfile` (native 48 kHz stereo output, Vorbis comments, and embedded `METADATA_BLOCK_PICTURE` cover art).
+* Fast 3-tier library caching (`meta.cache`): reuses FAT directory stat data without per-track `sceIoGetstat` calls, caches folder fingerprint hashes for fast startup classification, and loads uncached metadata progressively without blocking on large 300+ track folders.
+* Winamp 2.x Classic skins (`.wsz`): drop any `.wsz` archive into `themes/` and select it directly. The player unpacks the skin in RAM and reconstructs the 3-window layout (Main + Equalizer + Playlist) across the full 480x272 screen with crisp native pixel Win95 font rendering.
 * Custom JSON themes & visual options: build custom layouts via `theme.json`, use 480x272 PNG backgrounds in `wallpapers/`, enable album art blur backdrops, or override theme accent colors from the settings menu.
-* 6 sound EQ presets (`Off`, `Heavy`, `Pop`, `Jazz`, `Unique`, `Mega Bass`), switchable at any time with the PSP Note (`♪`) key or `L + R + Triangle`.
+* 6 sound EQ presets (`Off`, `Heavy`, `Pop`, `Jazz`, `Unique`, `Mega Bass`), switchable via `D-Pad Up / Down` on Now Playing, `L + R + Triangle` anywhere, or Settings (`Triangle`).
 * Full Unicode & long filename support: renders Vietnamese (both NFC and NFD), Cyrillic (UTF-8 and CP1251), Japanese, Korean, and Chinese text via `assets/fallback.ttf`, paired with a direct FAT32 LFN reader.
 * JPEG and PNG album art (embedded in tags or stored as `cover.jpg` / `cover.png` in the folder) and synced `.lrc` lyrics.
 
@@ -62,7 +69,7 @@ ms0:/PSP/GAME/PocketAmp/
     retro_wave.png
 ```
 
-2. Put your audio files (`.mp3`, `.flac`, `.m4a`, `.aac`) inside `ms0:/MUSIC/`.
+2. Put your audio files (`.mp3`, `.flac`, `.m4a`, `.aac`, `.opus`) inside `ms0:/MUSIC/`.
    * Tracks can be organized in album folders, nested directory trees (under the `TREES` tab), `.m3u` / `.m3u8` / `.pls` playlists, or placed as loose files.
    * For synced lyrics, place a `.lrc` file next to the track with the same filename (`track.flac` and `track.lrc`).
 
@@ -85,15 +92,17 @@ ms0:/PSP/GAME/PocketAmp/
 * `Cross (X)`: Play / Pause
 * `D-Pad Left / Right`: Seek backward / forward
 * `L / R`: Previous / Next track
-* `D-Pad Up / Down`: Adjust software volume (or scroll the track list in split-screen themes and `.wsz` skins)
+* `D-Pad Up / Down`: Cycle Sound EQ presets (`Off`, `Heavy`, `Pop`, `Jazz`, `Unique`, `Mega Bass`) — or scroll tracks when the Track Queue (`Square`) is open
 * `Triangle`: Switch view (Cover / Lyrics / Visualizer)
 * `Square`: Open the Track Queue overlay (or browse tracks directly inside the `.wsz` Playlist window)
 * `Select`: Toggle Favorite on the current track
-* `Note (♪)` or `L + R + Triangle`: Cycle EQ preset (`Off`, `Heavy`, `Pop`, `Jazz`, `Unique`, `Mega Bass`)
+* `L + R + Triangle`: Global EQ preset cycle
 * `L + R + Select`: Hot-reload active theme from storage
 * `Circle (O)`: Return to track list
 
 ## Winamp Skins (`.wsz`) & Wallpapers
+
+Ready-made `.wsz` skins and `480x272` wallpapers are available on the [PocketAmp Theme & Skin Hub](https://vizhthegod.github.io/PocketAmp/), and community submissions are welcome via the [submission form](https://github.com/VizhTheGod/PocketAmp/issues/new?template=submit-theme.yml).
 
 ### Adding Winamp 2.x Skins
 No conversion or extraction is required:
@@ -107,7 +116,7 @@ No conversion or extraction is required:
 
 ## Custom JSON Themes
 
-To build a custom layout, create a folder in `themes/<your_theme>/` with a `theme.json` file and PNG assets. All coordinates map directly to the PSP screen (`480x272`).
+Browse community JSON themes on the [PocketAmp Theme & Skin Hub](https://vizhthegod.github.io/PocketAmp/) or share your own via the [submission form](https://github.com/VizhTheGod/PocketAmp/issues/new?template=submit-theme.yml). To build a custom layout, create a folder in `themes/<your_theme>/` with a `theme.json` file and PNG assets. All coordinates map directly to the PSP screen (`480x272`).
 
 ```text
 themes/my_theme/
@@ -242,7 +251,7 @@ This builds the source and outputs `EBOOT.PBP` in the repository root.
 ## Credits
 
 * Original 2TUFF.wav player and engine by [ZaidRaed4](https://github.com/ZaidRaed4/2TUFF.wav).
-* PocketAmp expansion (`libFLAC` Hi-Res support, M4A/AAC/ALAC decoding, EQ presets, JSON theme engine, full-screen Winamp `.wsz` loader, FAT32 LFN & Unicode font rendering) by Vizh.
+* PocketAmp expansion (`libFLAC` Hi-Res support, M4A/AAC/ALAC decoding, Opus decoding, 3-tier library caching, EQ presets, JSON theme engine, full-screen Winamp `.wsz` loader, FAT32 LFN & Unicode font rendering) by Vizh.
 * Font and library licenses are listed in [licenses/README.md](licenses/README.md).
 
 ## License

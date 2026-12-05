@@ -35,13 +35,12 @@ rm -rf "dist/PSP/GAME/2TUFFwav"
 mkdir -p build "dist/PSP/GAME/$TARGET"
 
 CFLAGS="-G0 -O2 -Wall -Wno-format-truncation -fno-strict-aliasing -D_PSP_FW_VERSION=600 \
-  -I$ROOT/src -I$PSPDEV/psp/include -I$PSPDEV/psp/include/freetype2 -I$PSPSDK/include"
+  -I$ROOT/src -I$PSPDEV/psp/include -I$PSPDEV/psp/include/freetype2 -I$PSPDEV/psp/include/opus -I$PSPSDK/include"
 LDFLAGS="-L$PSPDEV/psp/lib -L$PSPSDK/lib -Wl,-zmax-page-size=128"
 # Order matters for psp-fixup-imports: our app/portlibs first, the standard
 # SDK stub libraries last (matching $(PSPSDK)/lib/build.mak).
-FLAC_LIBS="-lFLAC"
-[ -f "$PSPDEV/psp/lib/libogg.a" ] && FLAC_LIBS="-lFLAC -logg"
-LIBS="$FLAC_LIBS -ljpeg -lpng16 -lfreetype -lbz2 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsppower \
+CODEC_LIBS="-lFLAC -lopusfile -lopus -logg"
+LIBS="$CODEC_LIBS -ljpeg -lpng16 -lfreetype -lbz2 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsppower \
   -lpspdebug -lpspdisplay -lpspge -lpspctrl -lpspnet -lpspnet_apctl"
 
 echo ">> compiling"

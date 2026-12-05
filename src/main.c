@@ -16,10 +16,6 @@
 #include "metacache.h"
 #include "favorites.h"
 
-#ifndef PSP_CTRL_NOTE
-#define PSP_CTRL_NOTE 0x00800000
-#endif
-
 PSP_MODULE_INFO("PocketAmp", 0, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
@@ -97,10 +93,9 @@ int main(int argc, char *argv[])
         g_pressed = g_held & ~g_app.btn_prev;  
         g_app.btn_prev = g_held;
 
-        if (PRESSED(PSP_CTRL_NOTE) ||
-            (HELD(PSP_CTRL_LTRIGGER) && HELD(PSP_CTRL_RTRIGGER) && PRESSED(PSP_CTRL_TRIANGLE))) {
+        if (HELD(PSP_CTRL_LTRIGGER) && HELD(PSP_CTRL_RTRIGGER) && PRESSED(PSP_CTRL_TRIANGLE)) {
             char toast[48];
-            g_pressed &= ~(PSP_CTRL_NOTE | PSP_CTRL_TRIANGLE);
+            g_pressed &= ~PSP_CTRL_TRIANGLE;
             audio_cycle_eq(+1);
             config_save();
             snprintf(toast, sizeof(toast), "SOUND: %s", audio_eq_name());

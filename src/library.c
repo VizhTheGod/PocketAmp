@@ -11,6 +11,7 @@
 #include "metacache.h"
 #include "flac.h"
 #include "m4a.h"
+#include "opus.h"
 
 #define MAX_TRACKS_PER_RECORD 4000
 
@@ -87,7 +88,8 @@ static int is_audio_file(const char *name)
     return has_ext(name, "mp3")  ||
            has_ext(name, "flac") || has_ext(name, "fla") ||
            has_ext(name, "m4a")  || has_ext(name, "m4b") ||
-           has_ext(name, "aac");
+           has_ext(name, "aac")  ||
+           has_ext(name, "opus") || has_ext(name, "opu");
 }
 
 static int is_playlist_file(const char *name)
@@ -165,13 +167,18 @@ static Record *push_record(Record **arr, int *count)
 
 static Track *push_track(Record *r)
 {
-    Track *n;
     if (r->track_count >= MAX_TRACKS_PER_RECORD) return NULL;
-    n = (Track *)realloc(r->tracks, (size_t)(r->track_count + 1) * sizeof(Track));
-    if (!n) return NULL;
-    r->tracks = n;
-    memset(&n[r->track_count], 0, sizeof(Track));
-    return &n[r->track_count++];
+    if (r->track_count >= r->track_cap) {
+        int ncap = r->track_cap ? r->track_cap * 2 : 16;
+        Track *n;
+        if (ncap > MAX_TRACKS_PER_RECORD) ncap = MAX_TRACKS_PER_RECORD;
+        n = (Track *)realloc(r->tracks, (size_t)ncap * sizeof(Track));
+        if (!n) return NULL;
+        r->tracks = n;
+        r->track_cap = ncap;
+    }
+    memset(&r->tracks[r->track_count], 0, sizeof(Track));
+    return &r->tracks[r->track_count++];
 }
 
 static FolderNode *push_node(FolderNode **arr, int *count)
@@ -227,6 +234,30 @@ static int has_album_path(const Library *lib, const char *path)
     return 0;
 }
 
+static unsigned int fnv_u32(unsigned int h, unsigned int v)
+{
+    h ^= (v & 0xFFu);         h *= 16777619u;
+    h ^= ((v >> 8) & 0xFFu);  h *= 16777619u;
+    h ^= ((v >> 16) & 0xFFu); h *= 16777619u;
+    h ^= ((v >> 24) & 0xFFu); h *= 16777619u;
+    return h;
+}
+
+static unsigned int compute_folder_hash(const Record *r)
+{
+    unsigned int h = 2166136261u;
+    int i;
+    if (!r) return h;
+    for (i = 0; i < r->track_count; i++) {
+        const char *p = r->tracks[i].path;
+        while (*p) { h ^= (unsigned char)*p++; h *= 16777619u; }
+        h ^= 0xFFu; h *= 16777619u;
+        h = fnv_u32(h, r->tracks[i].filesize);
+        h = fnv_u32(h, r->tracks[i].mtime_sig);
+    }
+    return h;
+}
+
 #define CLASSIFY_PROBE_MAX 16
 static int record_is_mixed_album(const Record *r)
 {
@@ -237,13 +268,35 @@ static int record_is_mixed_album(const Record *r)
     if (n > CLASSIFY_PROBE_MAX) n = CLASSIFY_PROBE_MAX;
 
     for (i = 0; i < n; i++) {
+        const Track *t = &r->tracks[i];
+        TrackMeta m;
         char album[NAME_LEN];
-        if (id3_read_album(r->tracks[i].path, album, sizeof(album)) && album[0]) {
+        album[0] = '\0';
+        if (metacache_get_stat(t->path, t->filesize, t->mtime_sig, &m)) {
+            scopy(album, sizeof(album), m.album);
+        } else {
+            id3_read_album(t->path, album, sizeof(album));
+        }
+        if (album[0]) {
             if (!have_first) { scopy(first, sizeof(first), album); have_first = 1; }
             else if (ci_cmp(first, album) != 0) return 1;
         }
     }
     return 0;
+}
+
+static int classify_record(const Record *r)
+{
+    unsigned int fhash;
+    int cached = 0;
+    int mixed;
+    if (!r || r->track_count <= 0) return 0;
+    fhash = compute_folder_hash(r);
+    if (metacache_folder_get(r->path, fhash, (unsigned int)r->track_count, &cached))
+        return cached;
+    mixed = record_is_mixed_album(r);
+    metacache_folder_put(r->path, fhash, (unsigned int)r->track_count, mixed);
+    return mixed;
 }
 
 /* Places a folder Record into lib->albums so it is ALWAYS visible in the
@@ -257,13 +310,15 @@ static void place_album_record(Library *lib, Record *tmp)
     if (has_album_path(lib, tmp->path)) {
         free(tmp->tracks);
         tmp->tracks = NULL;
+        tmp->track_cap = 0;
         return;
     }
-    mixed = record_is_mixed_album(tmp);
+    mixed = classify_record(tmp);
     dst = push_record(&lib->albums, &lib->album_count);
     if (!dst) {
         free(tmp->tracks);
         tmp->tracks = NULL;
+        tmp->track_cap = 0;
         return;
     }
     *dst = *tmp;
@@ -274,15 +329,23 @@ static void place_album_record(Library *lib, Record *tmp)
  * nested album folders in TREES also show up in the main ALBUMS view. */
 static void clone_record_to_albums(Library *lib, const Record *src)
 {
-    Record copy;
+    Record *dst;
+    Track *tracks_copy;
     if (!src || src->track_count <= 0) return;
     if (has_album_path(lib, src->path)) return;
 
-    copy = *src;
-    copy.tracks = (Track *)malloc((size_t)src->track_count * sizeof(Track));
-    if (!copy.tracks) return;
-    memcpy(copy.tracks, src->tracks, (size_t)src->track_count * sizeof(Track));
-    place_album_record(lib, &copy);
+    tracks_copy = (Track *)malloc((size_t)src->track_count * sizeof(Track));
+    if (!tracks_copy) return;
+    memcpy(tracks_copy, src->tracks, (size_t)src->track_count * sizeof(Track));
+
+    dst = push_record(&lib->albums, &lib->album_count);
+    if (!dst) {
+        free(tracks_copy);
+        return;
+    }
+    *dst = *src;
+    dst->tracks    = tracks_copy;
+    dst->track_cap = src->track_count;
 }
 
 static void place_playlist_record(Library *lib, Record *tmp)
@@ -320,6 +383,9 @@ static void scan_album(Record *r, const char *dir, const char *display_name, int
             if (t) {
                 scopy(t->path, MAX_PATH_LEN, ent.short_path);
                 filename_title(t->title, NAME_LEN, ent.long_name);
+                t->filesize  = ent.filesize;
+                t->mtime_sig = ent.mtime_sig;
+                t->meta_ok   = 0;
             }
         } else {
             int cr = cover_rank(ent.long_name);
@@ -380,6 +446,9 @@ static int scan_folder_tree(Library *lib, FolderNode *node, const char *dir,
                 if (t) {
                     scopy(t->path, MAX_PATH_LEN, ent.short_path);
                     filename_title(t->title, NAME_LEN, ent.long_name);
+                    t->filesize  = ent.filesize;
+                    t->mtime_sig = ent.mtime_sig;
+                    t->meta_ok   = 0;
                 }
             }
         } else {
@@ -396,7 +465,7 @@ static int scan_folder_tree(Library *lib, FolderNode *node, const char *dir,
         scopy(rec->cover_path, MAX_PATH_LEN, cover);
         if (rec->track_count > 1)
             qsort(rec->tracks, (size_t)rec->track_count, sizeof(Track), track_cmp);
-        rec->is_playlist = record_is_mixed_album(rec);
+        rec->is_playlist = classify_record(rec);
         node->record = rec;
         /* Also surface nested album folders in the main ALBUMS view */
         if (lib && depth > 0)
@@ -644,6 +713,9 @@ static void scan_root(Library *lib, const char *root, Record *loose, int *have_l
             if ((t = push_track(loose)) != NULL) {
                 scopy(t->path, MAX_PATH_LEN, ent.short_path);
                 filename_title(t->title, NAME_LEN, ent.long_name);
+                t->filesize  = ent.filesize;
+                t->mtime_sig = ent.mtime_sig;
+                t->meta_ok   = 0;
             }
         }
     }
@@ -680,18 +752,32 @@ int library_scan(Library *lib, const char *const *roots, int nroots)
     if (lib->tree_count > 1)
         qsort(lib->trees, (size_t)lib->tree_count, sizeof(FolderNode), node_cmp);
 
+    metacache_save();
     lib->scanned = 1;
     return lib->album_count + lib->playlist_count + lib->tree_count;
 }
 
-enum { LIB_FMT_MP3 = 0, LIB_FMT_FLAC = 1, LIB_FMT_M4A = 2 };
+enum { LIB_FMT_MP3 = 0, LIB_FMT_FLAC = 1, LIB_FMT_M4A = 2, LIB_FMT_OPUS = 3 };
 
 static int detect_track_format(const char *path)
 {
-    SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+    SceUID fd;
+
+    /* Fast path: check known extensions first to avoid an extra sceIoOpen */
+    if (has_ext(path, "flac") || has_ext(path, "fla"))
+        return LIB_FMT_FLAC;
+    if (has_ext(path, "m4a") || has_ext(path, "m4b") || has_ext(path, "aac"))
+        return LIB_FMT_M4A;
+    if (has_ext(path, "opus") || has_ext(path, "opu"))
+        return LIB_FMT_OPUS;
+    if (has_ext(path, "mp3"))
+        return LIB_FMT_MP3;
+
+    /* Fallback: probe header magic only for unknown extensions */
+    fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
     if (fd >= 0) {
-        unsigned char h[12];
-        int rd = sceIoRead(fd, h, 12);
+        unsigned char h[64];
+        int rd = sceIoRead(fd, h, sizeof(h));
         if (rd >= 4 && h[0] == 'f' && h[1] == 'L' && h[2] == 'a' && h[3] == 'C') {
             sceIoClose(fd);
             return LIB_FMT_FLAC;
@@ -720,84 +806,187 @@ static int detect_track_format(const char *path)
             sceIoClose(fd);
             return LIB_FMT_M4A;
         }
+        if (rd >= 36 && memcmp(h, "OggS", 4) == 0) {
+            int seg = (int)h[26];
+            int off = 27 + seg;
+            if (off + 8 <= rd && memcmp(h + off, "OpusHead", 8) == 0) {
+                sceIoClose(fd);
+                return LIB_FMT_OPUS;
+            }
+        }
         sceIoClose(fd);
     }
 
-    if (has_ext(path, "flac") || has_ext(path, "fla"))
-        return LIB_FMT_FLAC;
-    if (has_ext(path, "m4a") || has_ext(path, "m4b") || has_ext(path, "aac"))
-        return LIB_FMT_M4A;
     return LIB_FMT_MP3;
 }
 
-void record_load_metadata(Record *r)
+static void apply_track_meta(Record *r, int idx, const TrackMeta *m)
+{
+    Track *t = &r->tracks[idx];
+    if (m->title[0])  scopy(t->title, NAME_LEN, m->title);
+    if (m->artist[0]) scopy(t->artist, NAME_LEN, m->artist);
+    if (m->track_no > 0) t->track_no = m->track_no;
+    if (t->track_no <= 0) t->track_no = idx + 1;
+    t->duration_sec = m->duration_sec;
+    t->meta_ok = 1;
+
+    if (!r->year && m->year) r->year = m->year;
+    if (!r->artist[0] && m->artist[0]) scopy(r->artist, NAME_LEN, m->artist);
+}
+
+static void load_track_meta_disk(Record *r, int idx)
+{
+    Track *t = &r->tracks[idx];
+    TrackMeta m;
+    ID3Tag tag;
+    int fmt = detect_track_format(t->path);
+
+    memset(&m, 0, sizeof(m));
+    if (fmt == LIB_FMT_FLAC) {
+        int dur = 0;
+        if (flac_read_metadata(t->path, &tag, &dur)) {
+            scopy(m.title,  NAME_LEN, tag.title);
+            scopy(m.artist, NAME_LEN, tag.artist);
+            scopy(m.album,  NAME_LEN, tag.album);
+            m.track_no = tag.track;
+            m.year     = tag.year;
+        }
+        m.duration_sec = dur;
+    } else if (fmt == LIB_FMT_M4A) {
+        int dur = 0;
+        if (m4a_read_metadata(t->path, &tag, &dur)) {
+            scopy(m.title,  NAME_LEN, tag.title);
+            scopy(m.artist, NAME_LEN, tag.artist);
+            scopy(m.album,  NAME_LEN, tag.album);
+            m.track_no = tag.track;
+            m.year     = tag.year;
+        }
+        m.duration_sec = dur;
+    } else if (fmt == LIB_FMT_OPUS) {
+        int dur = 0;
+        if (opus_read_metadata(t->path, &tag, &dur)) {
+            scopy(m.title,  NAME_LEN, tag.title);
+            scopy(m.artist, NAME_LEN, tag.artist);
+            scopy(m.album,  NAME_LEN, tag.album);
+            m.track_no = tag.track;
+            m.year     = tag.year;
+        }
+        m.duration_sec = dur;
+    } else {
+        if (id3_read(t->path, &tag)) {
+            scopy(m.title,  NAME_LEN, tag.title);
+            scopy(m.artist, NAME_LEN, tag.artist);
+            scopy(m.album,  NAME_LEN, tag.album);
+            m.track_no = tag.track;
+            m.year     = tag.year;
+        }
+        m.duration_sec = mp3_estimate_duration_sec(t->path);
+    }
+
+    metacache_put_stat(t->path, t->filesize, t->mtime_sig, &m);
+    apply_track_meta(r, idx, &m);
+}
+
+static void finalize_record_meta(Record *r)
 {
     int i;
     int artist_set = 0;
     int various = 0;
+
+    r->artist[0] = '\0';
+    for (i = 0; i < r->track_count; i++) {
+        Track *t = &r->tracks[i];
+        if (t->track_no <= 0) t->track_no = i + 1;
+        if (t->artist[0]) {
+            if (!artist_set) { scopy(r->artist, NAME_LEN, t->artist); artist_set = 1; }
+            else if (!various && ci_cmp(r->artist, t->artist) != 0) various = 1;
+        }
+    }
+    if (various) scopy(r->artist, NAME_LEN, "VARIOUS ARTISTS");
+    if (!artist_set && r->is_playlist) scopy(r->artist, NAME_LEN, "PLAYLIST");
+    r->meta_loaded = 1;
+}
+
+void record_load_metadata_cached(Record *r)
+{
+    int i;
+    int all_ok = 1;
 
     if (!r || r->meta_loaded) return;
 
     for (i = 0; i < r->track_count; i++) {
         Track *t = &r->tracks[i];
         TrackMeta m;
-
-        if (!metacache_get(t->path, &m)) {
-            ID3Tag tag;
-            int fmt = detect_track_format(t->path);
-            memset(&m, 0, sizeof(m));
-            if (fmt == LIB_FMT_FLAC) {
-                int dur = 0;
-                if (flac_read_metadata(t->path, &tag, &dur)) {
-                    scopy(m.title,  NAME_LEN, tag.title);
-                    scopy(m.artist, NAME_LEN, tag.artist);
-                    scopy(m.album,  NAME_LEN, tag.album);
-                    m.track_no = tag.track;
-                    m.year     = tag.year;
-                }
-                m.duration_sec = dur;
-            } else if (fmt == LIB_FMT_M4A) {
-                int dur = 0;
-                if (m4a_read_metadata(t->path, &tag, &dur)) {
-                    scopy(m.title,  NAME_LEN, tag.title);
-                    scopy(m.artist, NAME_LEN, tag.artist);
-                    scopy(m.album,  NAME_LEN, tag.album);
-                    m.track_no = tag.track;
-                    m.year     = tag.year;
-                }
-                m.duration_sec = dur;
-            } else {
-                if (id3_read(t->path, &tag)) {
-                    scopy(m.title,  NAME_LEN, tag.title);
-                    scopy(m.artist, NAME_LEN, tag.artist);
-                    scopy(m.album,  NAME_LEN, tag.album);
-                    m.track_no = tag.track;
-                    m.year     = tag.year;
-                }
-                m.duration_sec = mp3_estimate_duration_sec(t->path);
-            }
-            metacache_put(t->path, &m);
-        }
-
-        if (m.title[0])  scopy(t->title, NAME_LEN, m.title);
-        if (m.artist[0]) scopy(t->artist, NAME_LEN, m.artist);
-        if (m.track_no > 0) t->track_no = m.track_no;
-        if (!r->year && m.year) r->year = m.year;
-
-        if (m.artist[0]) {
-            if (!artist_set) { scopy(r->artist, NAME_LEN, m.artist); artist_set = 1; }
-            else if (!various && ci_cmp(r->artist, m.artist) != 0) various = 1;
-        }
-
         if (t->track_no <= 0) t->track_no = i + 1;
-        t->duration_sec = m.duration_sec;
+        if (t->meta_ok) continue;
+        if (metacache_get_stat(t->path, t->filesize, t->mtime_sig, &m)) {
+            apply_track_meta(r, i, &m);
+        } else {
+            all_ok = 0;
+        }
     }
 
-    if (various) scopy(r->artist, NAME_LEN, "VARIOUS ARTISTS");
-    if (!artist_set && r->is_playlist) scopy(r->artist, NAME_LEN, "PLAYLIST");
-    r->meta_loaded = 1;
+    if (all_ok)
+        finalize_record_meta(r);
+}
 
-    metacache_save();
+int record_load_metadata_step(Record *r, int vis_top, int vis_rows, int budget)
+{
+    int i, loaded = 0;
+    int v0, v1;
+    int remaining = 0;
+
+    if (!r || r->meta_loaded) return 0;
+    if (budget <= 0) budget = 1;
+
+    /* 1. Prioritize visible rows [vis_top .. vis_top + vis_rows] */
+    v0 = vis_top;
+    if (v0 < 0) v0 = 0;
+    v1 = v0 + (vis_rows > 0 ? vis_rows : 0);
+    if (v1 >= r->track_count) v1 = r->track_count - 1;
+
+    for (i = v0; i <= v1 && loaded < budget; i++) {
+        Track *t = &r->tracks[i];
+        TrackMeta m;
+        if (t->meta_ok) continue;
+        if (metacache_get_stat(t->path, t->filesize, t->mtime_sig, &m))
+            apply_track_meta(r, i, &m);
+        else
+            load_track_meta_disk(r, i);
+        loaded++;
+    }
+
+    /* 2. Fill remaining budget from any uncached track */
+    for (i = 0; i < r->track_count && loaded < budget; i++) {
+        Track *t = &r->tracks[i];
+        TrackMeta m;
+        if (t->meta_ok) continue;
+        if (metacache_get_stat(t->path, t->filesize, t->mtime_sig, &m))
+            apply_track_meta(r, i, &m);
+        else
+            load_track_meta_disk(r, i);
+        loaded++;
+    }
+
+    /* 3. Check if all tracks are now loaded */
+    for (i = 0; i < r->track_count; i++) {
+        if (!r->tracks[i].meta_ok) { remaining = 1; break; }
+    }
+
+    if (!remaining) {
+        finalize_record_meta(r);
+        metacache_save();
+    }
+
+    return loaded;
+}
+
+void record_load_metadata(Record *r)
+{
+    if (!r || r->meta_loaded) return;
+    record_load_metadata_cached(r);
+    if (!r->meta_loaded)
+        record_load_metadata_step(r, 0, r->track_count, r->track_count > 0 ? r->track_count : 1);
 }
 
 static void free_records(Record *arr, int n)

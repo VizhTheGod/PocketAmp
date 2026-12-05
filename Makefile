@@ -7,16 +7,16 @@ OBJS = $(patsubst %.c,%.o,$(wildcard src/*.c))
 
 PSPDEV_PREFIX = $(shell psp-config --psp-prefix 2>/dev/null)
 INCDIR =
-CFLAGS  = -G0 -O2 -Wall -Wno-format-truncation -fno-strict-aliasing -Isrc -I$(PSPDEV_PREFIX)/include/freetype2
+CFLAGS  = -G0 -O2 -Wall -Wno-format-truncation -fno-strict-aliasing -Isrc -I$(PSPDEV_PREFIX)/include/freetype2 -I$(PSPDEV_PREFIX)/include/opus
 CXXFLAGS = $(CFLAGS) -fno-exceptions -fno-rtti
 ASFLAGS  = $(CFLAGS)
 
 LIBDIR =
 LDFLAGS =
-# App + portlib (libFLAC/libjpeg/libpng/zlib) libraries first, then SDK stub libs;
+# App + portlib (libFLAC/libopusfile/libjpeg/libpng/zlib) libraries first, then SDK stub libs;
 # build.mak appends the base SDK libs last so psp-fixup-imports sees all stubs contiguous.
 PSPDEV_LIBDIR = $(PSPDEV_PREFIX)/lib
-FLAC_LIBS = -lFLAC $(if $(wildcard $(PSPDEV_LIBDIR)/libogg.a),-logg,)
+FLAC_LIBS = -lFLAC -lopusfile -lopus -logg
 LIBS = $(FLAC_LIBS) -ljpeg -lpng16 -lfreetype -lbz2 -lz -lm -lpspgu -lpspmp3 -lpspaudiocodec -lpspaudio -lpsppower
 
 EXTRA_TARGETS = EBOOT.PBP

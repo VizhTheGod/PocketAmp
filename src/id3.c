@@ -7,6 +7,7 @@
 #include "id3.h"
 #include "flac.h"
 #include "m4a.h"
+#include "opus.h"
 
 #define MAX_TAG_BYTES (8 * 1024 * 1024)
 
@@ -357,7 +358,7 @@ static int parse_album_v2(const unsigned char *tag, long avail, int major,
     return 0;
 }
 
-enum { ID3_FMT_MP3 = 0, ID3_FMT_FLAC = 1, ID3_FMT_M4A = 2 };
+enum { ID3_FMT_MP3 = 0, ID3_FMT_FLAC = 1, ID3_FMT_M4A = 2, ID3_FMT_OPUS = 3 };
 
 static int has_ext_ci(const char *path, const char *ext)
 {
@@ -400,10 +401,14 @@ static int detect_format_magic(SceUID fd, const unsigned char *h, int rd, const 
          memcmp(h + 4, "free", 4) == 0 ||
          memcmp(h + 4, "skip", 4) == 0))
         return ID3_FMT_M4A;
+    if (rd >= 4 && memcmp(h, "OggS", 4) == 0)
+        return ID3_FMT_OPUS;
     if (has_ext_ci(path, "flac") || has_ext_ci(path, "fla"))
         return ID3_FMT_FLAC;
     if (has_ext_ci(path, "m4a") || has_ext_ci(path, "m4b") || has_ext_ci(path, "aac"))
         return ID3_FMT_M4A;
+    if (has_ext_ci(path, "opus") || has_ext_ci(path, "opu"))
+        return ID3_FMT_OPUS;
     return ID3_FMT_MP3;
 }
 
@@ -430,6 +435,10 @@ int id3_read_album(const char *path, char *out, int outsz)
     if (fmt == ID3_FMT_M4A) {
         sceIoClose(fd);
         return m4a_read_album(path, out, outsz);
+    }
+    if (fmt == ID3_FMT_OPUS) {
+        sceIoClose(fd);
+        return opus_read_album(path, out, outsz);
     }
 
     if (rd >= 10 && h[0] == 'I' && h[1] == 'D' && h[2] == '3') {
