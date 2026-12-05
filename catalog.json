@@ -1,0 +1,265 @@
+[
+  {
+    "id": "json_cyberpunk",
+    "name": "Cyber Deck",
+    "type": "json",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Cyberpunk",
+      "Game"
+    ],
+    "preview": "previews/json_cyberpunk.png",
+    "extra_previews": [],
+    "download_url": "items/cyberpunk.zip",
+    "size_kb": 13.9,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "json_gramophone_noir",
+    "name": "Gramophone Noir",
+    "type": "json",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Retro",
+      "Minimal"
+    ],
+    "preview": "previews/json_gramophone_noir.png",
+    "extra_previews": [],
+    "download_url": "items/gramophone_noir.zip",
+    "size_kb": 175.4,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "json_vinyl_card",
+    "name": "Vinyl Card",
+    "type": "json",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Minimal",
+      "Frutiger Aero"
+    ],
+    "preview": "previews/json_vinyl_card.png",
+    "extra_previews": [
+      {
+        "url": "previews/json_vinyl_card_extra_1.jpg",
+        "label": "Running on PSP"
+      }
+    ],
+    "download_url": "items/vinyl_card.zip",
+    "size_kb": 87.9,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "json_win95_cdplayer",
+    "name": "Win95 CD Player",
+    "type": "json",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Retro",
+      "Minimal"
+    ],
+    "preview": "previews/json_win95_cdplayer.png",
+    "extra_previews": [],
+    "download_url": "items/win95_cdplayer.zip",
+    "size_kb": 18.1,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "json_winamp_modern",
+    "name": "Winamp Modern",
+    "type": "json",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Y2K",
+      "Retro"
+    ],
+    "preview": "previews/json_winamp_modern.png",
+    "extra_previews": [
+      {
+        "url": "previews/json_winamp_modern_extra_1.jpg",
+        "label": "Running on PSP"
+      }
+    ],
+    "download_url": "items/winamp_modern.zip",
+    "size_kb": 26.5,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "wsz_amp_cobalt",
+    "name": "Amp Cobalt",
+    "type": "wsz",
+    "author": "Winamp Archive",
+    "tags": [
+      "Y2K",
+      "Frutiger Aero",
+      "Retro"
+    ],
+    "preview": "previews/wsz_amp_cobalt.png",
+    "extra_previews": [],
+    "download_url": "items/Amp_Cobalt.wsz",
+    "size_kb": 10.1,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "wsz_evangelion_rei_ayanami",
+    "name": "Evangelion — Rei Ayanami",
+    "type": "wsz",
+    "author": "Grey",
+    "tags": [
+      "Anime",
+      "Y2K"
+    ],
+    "preview": "previews/wsz_evangelion_rei_ayanami.png",
+    "extra_previews": [
+      {
+        "url": "previews/wsz_evangelion_rei_ayanami_extra_1.jpg",
+        "label": "Running on PSP"
+      }
+    ],
+    "download_url": "items/Evangelion_-_Rei_Ayanami.wsz",
+    "size_kb": 230.9,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "wsz_hs2",
+    "name": "Hyesung (Y2K)",
+    "type": "wsz",
+    "author": "Winamp Archive",
+    "tags": [
+      "Y2K",
+      "Retro"
+    ],
+    "preview": "previews/wsz_hs2.png",
+    "extra_previews": [],
+    "download_url": "items/Hs2.wsz",
+    "size_kb": 250.2,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "wsz_inuyasha_fireworks",
+    "name": "Inuyasha Fireworks",
+    "type": "wsz",
+    "author": "Happy Phantom",
+    "tags": [
+      "Anime",
+      "Y2K"
+    ],
+    "preview": "previews/wsz_inuyasha_fireworks.png",
+    "extra_previews": [],
+    "download_url": "items/Inuyasha fireworks.wsz",
+    "size_kb": 234.6,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "wsz_rei_ayanami_akarui_skin",
+    "name": "Rei Ayanami Akarui",
+    "type": "wsz",
+    "author": "Winamp Archive",
+    "tags": [
+      "Anime",
+      "Y2K"
+    ],
+    "preview": "previews/wsz_rei_ayanami_akarui_skin.png",
+    "extra_previews": [],
+    "download_url": "items/Rei_Ayanami_Akarui_Skin.wsz",
+    "size_kb": 177.0,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "wsz_super_mario_land",
+    "name": "Super Mario Land Amp",
+    "type": "wsz",
+    "author": "ronz*",
+    "tags": [
+      "Game",
+      "Retro"
+    ],
+    "preview": "previews/wsz_super_mario_land.png",
+    "extra_previews": [
+      {
+        "url": "previews/wsz_super_mario_land_extra_1.jpg",
+        "label": "Running on PSP"
+      }
+    ],
+    "download_url": "items/Super_Mario_Land.wsz",
+    "size_kb": 52.0,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "wsz_tenchi_muyo_aeka",
+    "name": "Tenchi Muyo — Aeka",
+    "type": "wsz",
+    "author": "Elwen Skye",
+    "tags": [
+      "Anime",
+      "Y2K",
+      "Retro"
+    ],
+    "preview": "previews/wsz_tenchi_muyo_aeka.png",
+    "extra_previews": [],
+    "download_url": "items/Tenchi Muyo - Aeka.wsz",
+    "size_kb": 225.1,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "wsz_winamp_classic",
+    "name": "Winamp Classic 2.x",
+    "type": "wsz",
+    "author": "Nullsoft",
+    "tags": [
+      "Retro",
+      "Y2K",
+      "Minimal"
+    ],
+    "preview": "previews/wsz_winamp_classic.png",
+    "extra_previews": [],
+    "download_url": "items/Winamp_Classic.wsz",
+    "size_kb": 6.7,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "wsz_winamp_skin_wsz_06",
+    "name": "Azumanga Rules!!!",
+    "type": "wsz",
+    "author": "a112",
+    "tags": [
+      "Anime",
+      "Y2K"
+    ],
+    "preview": "previews/wsz_winamp_skin_wsz_06.png",
+    "extra_previews": [],
+    "download_url": "items/winamp_skin_wsz_06.wsz",
+    "size_kb": 286.8,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "wp_cyber_grid",
+    "name": "Cyber Grid",
+    "type": "wallpaper",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Cyberpunk",
+      "Retro"
+    ],
+    "preview": "previews/wp_cyber_grid.png",
+    "extra_previews": [],
+    "download_url": "items/cyber_grid.png",
+    "size_kb": 19.6,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
+  },
+  {
+    "id": "wp_retro_wave",
+    "name": "Retro Wave",
+    "type": "wallpaper",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Retro",
+      "Y2K"
+    ],
+    "preview": "previews/wp_retro_wave.png",
+    "extra_previews": [],
+    "download_url": "items/retro_wave.png",
+    "size_kb": 64.7,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
+  }
+]

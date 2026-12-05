@@ -1,0 +1,150 @@
+{
+  "meta": {
+    "name": "CYBER DECK",
+    "author": "2TUFF Team",
+    "version": "1.0"
+  },
+  "screens": {
+    "now_playing": {
+      "bg_color": "#0F111A",
+      "bg_image": "bg_nowplaying.png",
+      "elements": [
+        {
+          "type": "rect",
+          "x": 192, "y": 38, "w": 272, "h": 214,
+          "color": "#B00A0E17",
+          "border_color": "#334466",
+          "border_width": 1
+        },
+        {
+          "type": "album_art",
+          "x": 24, "y": 44, "w": 156, "h": 156,
+          "dither": false,
+          "fallback": "assets/default_cover.png"
+        },
+        {
+          "type": "image",
+          "src": "assets/panel.png",
+          "x": 0, "y": 0, "w": 480, "h": 272,
+          "alpha": 255
+        },
+        {
+          "type": "text",
+          "content": "POCKETAMP // {codec} {sample_rate}HZ {bit_depth}BIT",
+          "x": 14, "y": 4, "max_w": 300,
+          "color": "#00E5FF",
+          "scale": 1,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{clock}  BAT {battery}",
+          "x": 320, "y": 4, "max_w": 146,
+          "color": "#E0E6F0",
+          "scale": 1,
+          "align": "right",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{title}",
+          "x": 200, "y": 46, "max_w": 256,
+          "color": "#FFFFFF",
+          "scale": 1,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "text",
+          "content": "{artist} - {album}",
+          "x": 200, "y": 64, "max_w": 256,
+          "color": "#00E5FF",
+          "scale": 1,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "lyrics",
+          "x": 200, "y": 84, "w": 256, "h": 40,
+          "color": "#88FFFFFF",
+          "active_color": "#FFFFFF",
+          "align": "left",
+          "empty_text": ""
+        },
+        {
+          "type": "visualizer",
+          "x": 200, "y": 130, "w": 256, "h": 52,
+          "bars": 16, "gap": 2,
+          "color": "#00E5FF",
+          "peak_color": "#FFFFFF",
+          "style": "bars"
+        },
+        {
+          "type": "progress_bar",
+          "x": 200, "y": 196, "w": 256, "h": 8,
+          "bg_color": "#33FFFFFF",
+          "fill_color": "#00E5FF",
+          "border_color": "#FFFFFF",
+          "style": "solid"
+        },
+        {
+          "type": "state_icon",
+          "bind": "playback",
+          "x": 200, "y": 216, "w": 24, "h": 24,
+          "states": {
+            "playing": "assets/play.png",
+            "paused": "assets/pause.png",
+            "stopped": "assets/stop.png"
+          }
+        },
+        {
+          "type": "text",
+          "content": "{state}  TRK {track}/{track_total}",
+          "x": 230, "y": 220, "max_w": 130,
+          "color": "#7A869A",
+          "scale": 1,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{elapsed} / {duration}",
+          "x": 360, "y": 220, "max_w": 96,
+          "color": "#E0E6F0",
+          "scale": 1,
+          "align": "right",
+          "scroll": false
+        }
+      ]
+    },
+    "library": {
+      "bg_color": "#0F111A",
+      "bg_image": "bg_library.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#E0E6F0",
+        "text_dim": "#7A869A",
+        "accent": "#00E5FF",
+        "highlight_bg": "#22304A",
+        "highlight_text": "#FFFFFF",
+        "border": "#334466",
+        "header_bg": "#151926",
+        "header_text": "#00E5FF"
+      }
+    },
+    "record": {
+      "bg_color": "#0F111A",
+      "bg_image": "bg_record.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#E0E6F0",
+        "text_dim": "#7A869A",
+        "accent": "#00E5FF",
+        "highlight_bg": "#22304A",
+        "highlight_text": "#FFFFFF",
+        "border": "#334466"
+      }
+    }
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "wsz": {
+    "Winamp_Classic.wsz": {
+      "name": "Winamp Classic 2.x",
+      "author": "Nullsoft",
+      "tags": ["Retro", "Y2K", "Minimal"]
+    },
+    "Amp_Cobalt.wsz": {
+      "name": "Amp Cobalt",
+      "author": "Winamp Archive",
+      "tags": ["Y2K", "Frutiger Aero", "Retro"]
+    },
+    "Rei_Ayanami_Akarui_Skin.wsz": {
+      "name": "Rei Ayanami Akarui",
+      "author": "Winamp Archive",
+      "tags": ["Anime", "Y2K"],
+      "screenshot": "wsz_rei.png"
+    },
+    "Evangelion_-_Rei_Ayanami.wsz": {
+      "name": "Evangelion — Rei Ayanami",
+      "author": "Grey",
+      "tags": ["Anime", "Y2K"],
+      "extra_screenshots": [
+        { "file": "psp_hw_rei.jpg", "label": "Running on PSP" }
+      ]
+    },
+    "Tenchi Muyo - Aeka.wsz": {
+      "name": "Tenchi Muyo — Aeka",
+      "author": "Elwen Skye",
+      "tags": ["Anime", "Y2K", "Retro"],
+      "screenshot": "wsz_aeka.png"
+    },
+    "Super_Mario_Land.wsz": {
+      "name": "Super Mario Land Amp",
+      "author": "ronz*",
+      "tags": ["Game", "Retro"],
+      "extra_screenshots": [
+        { "file": "psp_hw_mario.jpg", "label": "Running on PSP" }
+      ]
+    },
+    "Inuyasha fireworks.wsz": {
+      "name": "Inuyasha Fireworks",
+      "author": "Happy Phantom",
+      "tags": ["Anime", "Y2K"]
+    },
+    "winamp_skin_wsz_06.wsz": {
+      "name": "Azumanga Rules!!!",
+      "author": "a112",
+      "tags": ["Anime", "Y2K"]
+    },
+    "Hs2.wsz": {
+      "name": "Hyesung (Y2K)",
+      "author": "Winamp Archive",
+      "tags": ["Y2K", "Retro"]
+    }
+  },
+  "json": {
+    "gramophone_noir": {
+      "name": "Gramophone Noir",
+      "author": "PocketAmp Team",
+      "tags": ["Retro", "Minimal"],
+      "screenshot": "gramophone_noir.png"
+    },
+    "vinyl_card": {
+      "name": "Vinyl Card",
+      "author": "PocketAmp Team",
+      "tags": ["Minimal", "Frutiger Aero"],
+      "screenshot": "vinyl_card.png",
+      "extra_screenshots": [
+        { "file": "psp_hw_vinyl.jpg", "label": "Running on PSP" }
+      ]
+    },
+    "winamp_modern": {
+      "name": "Winamp Modern",
+      "author": "PocketAmp Team",
+      "tags": ["Y2K", "Retro"],
+      "screenshot": "winamp_modern.png",
+      "extra_screenshots": [
+        { "file": "psp_hw_winamp.jpg", "label": "Running on PSP" }
+      ]
+    },
+    "win95_cdplayer": {
+      "name": "Win95 CD Player",
+      "author": "PocketAmp Team",
+      "tags": ["Retro", "Minimal"],
+      "screenshot": "win95_cdplayer.png"
+    },
+    "cyberpunk": {
+      "name": "Cyber Deck",
+      "author": "PocketAmp Team",
+      "tags": ["Cyberpunk", "Game"]
+    }
+  },
+  "wallpapers": {
+    "cyber_grid.png": {
+      "name": "Cyber Grid",
+      "author": "PocketAmp Team",
+      "tags": ["Cyberpunk", "Retro"]
+    },
+    "retro_wave.png": {
+      "name": "Retro Wave",
+      "author": "PocketAmp Team",
+      "tags": ["Retro", "Y2K"]
+    }
+  }
+}

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PocketAmp — Theme &amp; Skin Hub</title>
+  <meta name="description" content="Community archive of Winamp .wsz skins, custom JSON themes, and 480x272 wallpapers for PocketAmp on Sony PSP." />
+  <meta name="theme-color" content="#FDF7F1" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&family=Short+Stack&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="vendor/doodle/doodle.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="doodle">
+  <a class="skip-link" href="#catalog-grid">Skip to themes</a>
+
+  <div class="page-shell">
+    <!-- Compact Sketchbook Header -->
+    <header class="site-header">
+      <div class="brand-block">
+        <div class="brand-title-row">
+          <!-- Hand-drawn PSP sketch icon -->
+          <svg class="doodle-psp" viewBox="0 0 84 44" fill="none" aria-hidden="true">
+            <path d="M18 6 C33 4, 51 4, 66 6 C76 8, 80 14, 80 22 C80 30, 75 37, 65 38 C50 40, 34 40, 19 38 C9 37, 4 30, 4 22 C4 14, 8 8, 18 6 Z"
+                  fill="#FFE66D" stroke="#24211E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M23 11 L61 10.5 L61.5 32.5 L22.5 33 Z"
+                  fill="#FFFCF8" stroke="#24211E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <!-- Tiny waveform inside PSP screen -->
+            <path d="M29 24 L33 24 L35 17 L38 27 L41 15 L44 25 L47 19 L50 24 L55 24"
+                  stroke="#FF785A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <!-- D-pad -->
+            <path d="M12.5 16.5 L12.5 25.5 M8 21 L17 21"
+                  stroke="#24211E" stroke-width="2.2" stroke-linecap="round" />
+            <!-- Face buttons -->
+            <circle cx="71" cy="17.5" r="1.5" fill="#24211E" />
+            <circle cx="71" cy="25.5" r="1.5" fill="#24211E" />
+            <circle cx="67" cy="21.5" r="1.5" fill="#24211E" />
+            <circle cx="75" cy="21.5" r="1.5" fill="#24211E" />
+          </svg>
+          <h1 class="brand-name">PocketAmp</h1>
+          <span class="hub-scribble">Theme &amp; Skin Hub</span>
+          <!-- Tiny hand-drawn music note -->
+          <svg class="doodle-note" viewBox="0 0 28 30" fill="none" aria-hidden="true">
+            <path d="M11 22 L11 7 L24 4 L24 19" stroke="#24211E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M11 11 L24 8" stroke="#24211E" stroke-width="2" stroke-linecap="round" />
+            <ellipse cx="8.5" cy="23" rx="3.5" ry="2.6" transform="rotate(-18 8.5 23)" fill="#FF785A" stroke="#24211E" stroke-width="2" />
+            <ellipse cx="21.5" cy="20" rx="3.5" ry="2.6" transform="rotate(-18 21.5 20)" fill="#FF785A" stroke="#24211E" stroke-width="2" />
+          </svg>
+        </div>
+        <p class="brand-tagline">
+          Winamp <code>.wsz</code> skins, custom JSON themes &amp; 480×272 wallpapers ready to drop onto your PSP.
+        </p>
+      </div>
+
+      <nav class="header-actions" aria-label="Primary actions">
+        <a class="doodle-btn btn-yellow" href="https://github.com/VizhTheGod/PocketAmp/releases" target="_blank" rel="noopener noreferrer">
+          Download PocketAmp
+        </a>
+        <a class="doodle-btn btn-coral" href="https://github.com/VizhTheGod/PocketAmp/issues/new?template=submit-theme.yml" target="_blank" rel="noopener noreferrer">
+          + Submit a Theme
+        </a>
+      </nav>
+    </header>
+
+    <hr class="sketch-hr" />
+
+    <!-- Unified Filter Controls (no tabs — All shown by default) -->
+    <section class="controls-bar" aria-label="Search and filter themes">
+      <div class="search-row">
+        <label class="search-wrap" for="search-input">
+          <span class="sr-only">Search themes, authors, or tags</span>
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5" stroke="#24211E" stroke-width="2.2" />
+            <path d="M15.5 15.5 L20.5 20.5" stroke="#24211E" stroke-width="2.4" stroke-linecap="round" />
+          </svg>
+          <input
+            id="search-input"
+            type="search"
+            placeholder="Search by theme name, author, or tag..."
+            autocomplete="off"
+          />
+        </label>
+        <div class="results-meta" aria-live="polite">
+          <span id="result-count">Loading catalog...</span>
+          <button id="clear-filters-btn" class="text-reset-btn" type="button" hidden>
+            Reset filters
+          </button>
+        </div>
+      </div>
+
+      <div class="filter-rows">
+        <div class="filter-group" role="group" aria-label="Filter by format">
+          <span class="filter-label">Format:</span>
+          <div class="pill-list" id="type-pills">
+            <button type="button" class="pill-btn is-active" data-type="all">
+              All <span class="pill-count" data-count="all"></span>
+            </button>
+            <button type="button" class="pill-btn" data-type="wsz">
+              Winamp (.wsz) <span class="pill-count" data-count="wsz"></span>
+            </button>
+            <button type="button" class="pill-btn" data-type="json">
+              JSON Theme <span class="pill-count" data-count="json"></span>
+            </button>
+            <button type="button" class="pill-btn" data-type="wallpaper">
+              Wallpaper <span class="pill-count" data-count="wallpaper"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-group" role="group" aria-label="Filter by style">
+          <span class="filter-label">Style:</span>
+          <div class="pill-list" id="style-tags">
+            <button type="button" class="tag-btn" data-tag="Anime">Anime</button>
+            <button type="button" class="tag-btn" data-tag="Y2K">Y2K</button>
+            <button type="button" class="tag-btn" data-tag="Retro">Retro</button>
+            <button type="button" class="tag-btn" data-tag="Frutiger Aero">Frutiger Aero</button>
+            <button type="button" class="tag-btn" data-tag="Minimal">Minimal</button>
+            <button type="button" class="tag-btn" data-tag="Cyberpunk">Cyberpunk</button>
+            <button type="button" class="tag-btn" data-tag="Game">Game</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Shared Catalog Grid -->
+    <main>
+      <div id="catalog-grid" class="catalog-grid" aria-live="polite"></div>
+
+      <div id="empty-state" class="empty-state doodle-border" hidden>
+        <svg class="doodle-vinyl" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="32" cy="32" r="27" fill="#FFFCF8" stroke="#24211E" stroke-width="2.4" />
+          <circle cx="32" cy="32" r="19" stroke="#24211E" stroke-width="1.3" stroke-dasharray="4 4" />
+          <circle cx="32" cy="32" r="9" fill="#FFE66D" stroke="#24211E" stroke-width="2" />
+          <circle cx="32" cy="32" r="2.5" fill="#24211E" />
+        </svg>
+        <h2>Nothing matches that filter</h2>
+        <p>Try clearing your search or switching back to all formats.</p>
+        <button id="empty-reset-btn" class="doodle-btn btn-yellow" type="button">
+          Show all themes
+        </button>
+      </div>
+    </main>
+
+    <hr class="sketch-hr" />
+
+    <footer class="site-footer">
+      <p>
+        <strong>PocketAmp Theme &amp; Skin Hub</strong> — built for Sony PSP homebrew.
+        Static API available at <a href="catalog.json"><code>catalog.json</code></a>.
+      </p>
+      <p class="footer-sub">
+        Want to contribute? Use
+        <a href="https://github.com/VizhTheGod/PocketAmp/issues/new?template=submit-theme.yml" target="_blank" rel="noopener noreferrer">Submit a Theme</a>
+        (drag &amp; drop, no Git needed) — developers can also open a PR directly to the
+        <a href="https://github.com/VizhTheGod/PocketAmp/tree/gh-pages" target="_blank" rel="noopener noreferrer"><code>gh-pages</code></a> branch.
+      </p>
+    </footer>
+  </div>
+
+  <!-- Detail Modal -->
+  <div id="theme-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
+    <div class="modal-sheet doodle-border">
+      <button id="modal-close" class="modal-close-btn" type="button" aria-label="Close preview">
+        ×
+      </button>
+
+      <div class="modal-preview-col">
+        <div class="modal-stage">
+          <img id="modal-img" src="" alt="" />
+          <span id="modal-badge" class="type-badge"></span>
+          <button id="modal-prev" class="stage-nav stage-prev" type="button" aria-label="Previous preview" hidden>&lsaquo;</button>
+          <button id="modal-next" class="stage-nav stage-next" type="button" aria-label="Next preview" hidden>&rsaquo;</button>
+        </div>
+        <div id="modal-thumbs" class="modal-thumbs" hidden></div>
+      </div>
+
+      <div class="modal-info-col">
+        <div class="modal-header">
+          <h2 id="modal-title"></h2>
+          <p id="modal-author" class="modal-author"></p>
+          <div id="modal-tags" class="modal-tags"></div>
+        </div>
+
+        <div class="modal-download-row">
+          <a id="modal-download" class="doodle-btn btn-coral modal-dl-btn" href="#" download>
+            Download
+          </a>
+          <span id="modal-size" class="mono-meta"></span>
+        </div>
+
+        <div class="install-box doodle-border">
+          <h3>How to install on PSP</h3>
+          <ol id="modal-steps" class="install-steps"></ol>
+          <div class="install-path-bar">
+            <code id="modal-path"></code>
+            <button id="copy-path-btn" class="copy-btn" type="button">Copy path</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
