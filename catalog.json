@@ -1,5 +1,20 @@
 [
   {
+    "id": "json_cassette_deck",
+    "name": "Cassette Deck",
+    "type": "json",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Retro",
+      "Lo-Fi"
+    ],
+    "preview": "previews/json_cassette_deck.png",
+    "extra_previews": [],
+    "download_url": "items/cassette_deck.zip",
+    "size_kb": 9.5,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
     "id": "json_cyberpunk",
     "name": "Cyber Deck",
     "type": "json",
@@ -27,6 +42,52 @@
     "extra_previews": [],
     "download_url": "items/gramophone_noir.zip",
     "size_kb": 175.4,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "json_ipod_classic",
+    "name": "iPod Classic",
+    "type": "json",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Retro",
+      "Minimal",
+      "Y2K"
+    ],
+    "preview": "previews/json_ipod_classic.png",
+    "extra_previews": [],
+    "download_url": "items/ipod_classic.zip",
+    "size_kb": 6.8,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "json_minimal_obsidian",
+    "name": "Minimal Obsidian",
+    "type": "json",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Minimal",
+      "Minimal Dark"
+    ],
+    "preview": "previews/json_minimal_obsidian.png",
+    "extra_previews": [],
+    "download_url": "items/minimal_obsidian.zip",
+    "size_kb": 9.9,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
+  },
+  {
+    "id": "json_sony_walkman_lcd",
+    "name": "Sony Walkman LCD",
+    "type": "json",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Y2K",
+      "Retro"
+    ],
+    "preview": "previews/json_sony_walkman_lcd.png",
+    "extra_previews": [],
+    "download_url": "items/sony_walkman_lcd.zip",
+    "size_kb": 7.5,
     "install_path": "ms0:/PSP/GAME/PocketAmp/themes/"
   },
   {
@@ -248,6 +309,113 @@
     "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
   },
   {
+    "id": "wp_frutiger_aqua_glass",
+    "name": "Frutiger Aqua Glass",
+    "type": "wallpaper",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Frutiger Aero",
+      "Y2K"
+    ],
+    "preview": "previews/wp_frutiger_aqua_glass.png",
+    "extra_previews": [],
+    "download_url": "items/frutiger_aqua_glass.png",
+    "size_kb": 40.6,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
+  },
+  {
+    "id": "wp_frutiger_emerald_breeze",
+    "name": "Frutiger Emerald Breeze",
+    "type": "wallpaper",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Frutiger Aero",
+      "Minimal"
+    ],
+    "preview": "previews/wp_frutiger_emerald_breeze.png",
+    "extra_previews": [],
+    "download_url": "items/frutiger_emerald_breeze.png",
+    "size_kb": 42.9,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
+  },
+  {
+    "id": "wp_lofi_rainy_shibuya",
+    "name": "Lo-Fi Rainy Shibuya",
+    "type": "wallpaper",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Lo-Fi",
+      "Minimal Dark"
+    ],
+    "preview": "previews/wp_lofi_rainy_shibuya.png",
+    "extra_previews": [],
+    "download_url": "items/lofi_rainy_shibuya.png",
+    "size_kb": 51.8,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
+  },
+  {
+    "id": "wp_lofi_warm_vinyl_dusk",
+    "name": "Lo-Fi Warm Vinyl Dusk",
+    "type": "wallpaper",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Lo-Fi",
+      "Retro"
+    ],
+    "preview": "previews/wp_lofi_warm_vinyl_dusk.png",
+    "extra_previews": [],
+    "download_url": "items/lofi_warm_vinyl_dusk.png",
+    "size_kb": 48.4,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
+  },
+  {
+    "id": "wp_minimal_obsidian_grain",
+    "name": "Obsidian Carbon",
+    "type": "wallpaper",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Minimal Dark",
+      "Minimal"
+    ],
+    "preview": "previews/wp_minimal_obsidian_grain.png",
+    "extra_previews": [],
+    "download_url": "items/minimal_obsidian_grain.png",
+    "size_kb": 18.0,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
+  },
+  {
+    "id": "wp_pixel_starry_train",
+    "name": "Pixel Starry Train",
+    "type": "wallpaper",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Pixel Art",
+      "Lo-Fi",
+      "Retro"
+    ],
+    "preview": "previews/wp_pixel_starry_train.png",
+    "extra_previews": [],
+    "download_url": "items/pixel_starry_train.png",
+    "size_kb": 1.8,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
+  },
+  {
+    "id": "wp_pixel_sunset_rooftop",
+    "name": "Pixel Sunset Rooftop",
+    "type": "wallpaper",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Pixel Art",
+      "Lo-Fi",
+      "Retro"
+    ],
+    "preview": "previews/wp_pixel_sunset_rooftop.png",
+    "extra_previews": [],
+    "download_url": "items/pixel_sunset_rooftop.png",
+    "size_kb": 1.8,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
+  },
+  {
     "id": "wp_retro_wave",
     "name": "Retro Wave",
     "type": "wallpaper",
@@ -260,6 +428,51 @@
     "extra_previews": [],
     "download_url": "items/retro_wave.png",
     "size_kb": 64.7,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
+  },
+  {
+    "id": "wp_xmb_amber_silk",
+    "name": "XMB Amber Silk",
+    "type": "wallpaper",
+    "author": "PocketAmp Team",
+    "tags": [
+      "XMB Wave",
+      "Minimal Dark"
+    ],
+    "preview": "previews/wp_xmb_amber_silk.png",
+    "extra_previews": [],
+    "download_url": "items/xmb_amber_silk.png",
+    "size_kb": 22.2,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
+  },
+  {
+    "id": "wp_xmb_cobalt_wave",
+    "name": "XMB Cobalt Wave",
+    "type": "wallpaper",
+    "author": "PocketAmp Team",
+    "tags": [
+      "XMB Wave",
+      "Retro"
+    ],
+    "preview": "previews/wp_xmb_cobalt_wave.png",
+    "extra_previews": [],
+    "download_url": "items/xmb_cobalt_wave.png",
+    "size_kb": 27.6,
+    "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
+  },
+  {
+    "id": "wp_y2k_chrome_grid",
+    "name": "Y2K Chrome Grid",
+    "type": "wallpaper",
+    "author": "PocketAmp Team",
+    "tags": [
+      "Y2K",
+      "Retro"
+    ],
+    "preview": "previews/wp_y2k_chrome_grid.png",
+    "extra_previews": [],
+    "download_url": "items/y2k_chrome_grid.png",
+    "size_kb": 6.1,
     "install_path": "ms0:/PSP/GAME/PocketAmp/wallpapers/"
   }
 ]

@@ -70,13 +70,26 @@ def parse_hex_color(value: str, default=(0, 0, 0)):
 
 
 def find_zip_member(zf: zipfile.ZipFile, filename_lower: str):
+    """Find a member in a .wsz/.zip archive, skipping macOS metadata and allowing image stem fallbacks."""
+    stem_match = None
+    target_stem, target_ext = os.path.splitext(filename_lower)
+    img_exts = (".bmp", ".png", ".jpg", ".jpeg")
+
     for name in zf.namelist():
         if name.endswith("/"):
             continue
-        base = name.replace("\\", "/").split("/")[-1].lower()
+        norm = name.replace("\\", "/")
+        parts = norm.split("/")
+        if any(p == "__MACOSX" or p.startswith("._") for p in parts):
+            continue
+        base = parts[-1].lower()
         if base == filename_lower:
             return name
-    return None
+        if target_ext in img_exts or target_ext == "":
+            b_stem, b_ext = os.path.splitext(base)
+            if b_stem == target_stem and b_ext in img_exts and stem_match is None:
+                stem_match = name
+    return stem_match
 
 
 def parse_pledit_txt(raw: bytes) -> dict:
@@ -221,20 +234,56 @@ def render_json_theme_preview(theme_dir: Path, out_path: Path) -> None:
     sample_vars = {
         "codec": "FLAC",
         "sample_rate": "44100",
+        "sample_rate_khz": "44",
+        "sample_rate_khz_tag": "44.1kHz",
+        "bitrate": "920",
+        "channels": "STEREO",
         "bit_depth": "16",
         "clock": "20:45",
         "battery": "88%",
-        "title": "CYBERNETIC PULSE",
+        "title": "MIDNIGHT DRIVE",
         "artist": "NEON ARCHIVE",
-        "album": "NIGHT CITY",
+        "album": "NIGHT CITY VOL. 2",
         "state": "PLAY",
         "track": "04",
+        "track_num": "04",
         "track_total": "12",
         "elapsed": "01:42",
+        "time_elapsed": "01:42",
         "duration": "04:18",
     }
 
+    def get_preview_font(size: int, face: str = "sans"):
+        font_candidates = {
+            "mono": [
+                "/System/Library/Fonts/Menlo.ttc",
+                "/System/Library/Fonts/Courier.ttc",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+            ],
+            "serif": [
+                "/System/Library/Fonts/Georgia.ttf",
+                "/System/Library/Fonts/Times.ttc",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+            ],
+            "sans": [
+                "/System/Library/Fonts/Helvetica.ttc",
+                "/System/Library/Fonts/SFNS.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            ],
+        }
+        for path in font_candidates.get(face, font_candidates["sans"]) + font_candidates["sans"]:
+            if os.path.isfile(path):
+                try:
+                    return ImageFont.truetype(path, max(8, size))
+                except Exception:
+                    continue
+        return font
+
     for el in np_cfg.get("elements", []):
+        if el.get("view") not in (None, "cover"):
+            continue
+        if el.get("show_on_select"):
+            continue
         etype = el.get("type")
         x, y = int(el.get("x", 0)), int(el.get("y", 0))
         w, h = int(el.get("w", 0)), int(el.get("h", 0))
@@ -247,22 +296,41 @@ def render_json_theme_preview(theme_dir: Path, out_path: Path) -> None:
             if border_c and len(border_c) == 3:
                 border_c = (*border_c, 255)
             bw = int(el.get("border_width", 1)) if border_c else 0
-            draw.rectangle([x, y, x + w, y + h], fill=fill_c, outline=border_c, width=bw)
+            rad = int(el.get("radius", 0))
+            if rad > 0:
+                draw.rounded_rectangle([x, y, x + w, y + h], radius=rad, fill=fill_c, outline=border_c, width=bw)
+            else:
+                draw.rectangle([x, y, x + w, y + h], fill=fill_c, outline=border_c, width=bw)
 
         elif etype == "album_art":
             fb = el.get("fallback")
             if fb and (theme_dir / fb).is_file():
-                art = Image.open(theme_dir / fb).convert("RGBA").resize((w, h))
-                overlay.alpha_composite(art, (x, y))
+                art = Image.open(theme_dir / fb).convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
             else:
-                draw.rectangle([x, y, x + w, y + h], fill=(35, 45, 70, 255), outline=(0, 240, 255, 255))
+                art = Image.new("RGBA", (max(1, w), max(1, h)), (35, 45, 70, 255))
+            rad = int(el.get("radius", 0))
+            if el.get("circle") or rad > 0:
+                mask = Image.new("L", (w, h), 0)
+                md = ImageDraw.Draw(mask)
+                if el.get("circle"):
+                    md.ellipse([0, 0, w - 1, h - 1], fill=255)
+                else:
+                    md.rounded_rectangle([0, 0, w - 1, h - 1], radius=rad, fill=255)
+                art_masked = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                art_masked.paste(art, (0, 0), mask)
+                art = art_masked
+            overlay.alpha_composite(art, (x, y))
 
         elif etype == "image":
             src = el.get("src")
             if src and (theme_dir / src).is_file():
                 im = Image.open(theme_dir / src).convert("RGBA")
                 if w > 0 and h > 0:
-                    im = im.resize((w, h))
+                    im = im.resize((w, h), Image.Resampling.LANCZOS)
+                alpha_val = int(el.get("alpha", 255))
+                if alpha_val < 255:
+                    a = im.getchannel("A").point(lambda p: (p * alpha_val) // 255)
+                    im.putalpha(a)
                 overlay.alpha_composite(im, (x, y))
 
         elif etype == "state_icon":
@@ -271,7 +339,7 @@ def render_json_theme_preview(theme_dir: Path, out_path: Path) -> None:
             if src and (theme_dir / src).is_file():
                 im = Image.open(theme_dir / src).convert("RGBA")
                 if w > 0 and h > 0:
-                    im = im.resize((w, h))
+                    im = im.resize((w, h), Image.Resampling.LANCZOS)
                 overlay.alpha_composite(im, (x, y))
 
         elif etype == "visualizer":
@@ -289,12 +357,39 @@ def render_json_theme_preview(theme_dir: Path, out_path: Path) -> None:
                 draw.rectangle([bx, max(y, by - 3), bx + bw, max(y, by - 1)], fill=(*peak_col, 255))
 
         elif etype == "progress_bar":
-            bg = parse_hex_color(el.get("bg_color", "#33FFFFFF"), (50, 60, 80, 120))
-            if len(bg) == 3:
-                bg = (*bg, 255)
+            bg_raw = el.get("bg_color", "#33FFFFFF")
+            bh = max(h, 3)
+            rad = bh // 2 if el.get("rounded") else 0
+            if bg_raw and str(bg_raw).lower() != "none":
+                bg = parse_hex_color(bg_raw, (50, 60, 80, 120))
+                if len(bg) == 3:
+                    bg = (*bg, 255)
+                if rad > 0:
+                    draw.rounded_rectangle([x, y, x + w, y + bh], radius=rad, fill=bg)
+                else:
+                    draw.rectangle([x, y, x + w, y + bh], fill=bg)
             fg = parse_hex_color(el.get("fill_color") or el.get("fg_color", "#00E5FF"), (0, 229, 255))[:3]
-            draw.rectangle([x, y, x + w, y + max(h, 4)], fill=bg)
-            draw.rectangle([x, y, x + int(w * 0.42), y + max(h, 4)], fill=(*fg, 255))
+            fw = int(w * 0.42)
+            if rad > 0:
+                draw.rounded_rectangle([x, y, x + fw, y + bh], radius=rad, fill=(*fg, 255))
+            else:
+                draw.rectangle([x, y, x + fw, y + bh], fill=(*fg, 255))
+            tr = int(el.get("thumb_radius", 0))
+            if tr > 0:
+                tc = parse_hex_color(el.get("thumb_color", "#FFFFFF"), (255, 255, 255))[:3]
+                cx, cy = x + fw, y + bh // 2
+                draw.ellipse([cx - tr, cy - tr, cx + tr, cy + tr], fill=(*tc, 255))
+
+        elif etype == "page_dots":
+            count = int(el.get("count", 3))
+            r = int(el.get("radius", 3))
+            gap = int(el.get("gap", 10))
+            dc = parse_hex_color(el.get("color", "#666666"), (102, 102, 102))[:3]
+            ac = parse_hex_color(el.get("active_color", "#FFFFFF"), (255, 255, 255))[:3]
+            for i in range(count):
+                cx = x + i * gap
+                col = ac if i == 0 else dc
+                draw.ellipse([cx - r, y - r, cx + r, y + r], fill=(*col, 255))
 
         elif etype == "text":
             raw_txt = el.get("content") or el.get("text") or ""
@@ -303,7 +398,19 @@ def render_json_theme_preview(theme_dir: Path, out_path: Path) -> None:
                 txt = txt.replace("{" + k + "}", v)
             if txt:
                 col = parse_hex_color(el.get("color", "#FFFFFF"), (255, 255, 255))[:3]
-                draw.text((x, y), str(txt), fill=(*col, 255), font=font)
+                base_sz = {"sm": 11, "md": 14, "lg": 18}.get(el.get("font", "sm"), 12)
+                scale = float(el.get("scale", 1.0))
+                fnt = get_preview_font(int(round(base_sz * scale)), el.get("face", "sans"))
+                align = el.get("align", "left")
+                max_w = int(el.get("max_w", 0))
+                bbox = draw.textbbox((0, 0), str(txt), font=fnt)
+                tw = bbox[2] - bbox[0]
+                tx = x
+                if align == "center" and max_w > 0:
+                    tx = x + max(0, (max_w - tw) // 2)
+                elif align == "right":
+                    tx = x - tw
+                draw.text((tx, y), str(txt), fill=(*col, 255), font=fnt)
 
     canvas.alpha_composite(overlay)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -320,6 +427,77 @@ def optimize_extra_image(src_path: Path, out_path: Path, max_w: int = 960) -> No
         im.save(out_path, "JPEG", quality=86, optimize=True)
     else:
         im.save(out_path, "PNG", optimize=True)
+
+
+STARTER_PACK_PATH = ITEMS_DIR / "pocketamp_starter_pack.zip"
+
+STARTER_PACK_CURATED = {
+    "json": [
+        "ipod_classic",
+        "cassette_deck",
+        "sony_walkman_lcd",
+        "minimal_obsidian",
+        "vinyl_card",
+        "gramophone_noir",
+        "winamp_modern",
+    ],
+    "wsz": [
+        "Winamp_Classic.wsz",
+        "Amp_Cobalt.wsz",
+        "Super_Mario_Land.wsz",
+        "Rei_Ayanami_Akarui_Skin.wsz",
+    ],
+    "wallpapers": [
+        "xmb_cobalt_wave.png",
+        "frutiger_aqua_glass.png",
+        "lofi_rainy_shibuya.png",
+        "minimal_obsidian_grain.png",
+        "pixel_sunset_rooftop.png",
+        "y2k_chrome_grid.png",
+        "retro_wave.png",
+        "cyber_grid.png",
+    ],
+}
+
+
+def build_starter_pack() -> None:
+    """Build items/pocketamp_starter_pack.zip with a clean PSP/GAME/PocketAmp/{themes,wallpapers} bundle."""
+    STARTER_PACK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    added_themes = 0
+    added_wsz = 0
+    added_wps = 0
+
+    with zipfile.ZipFile(STARTER_PACK_PATH, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        json_src = SRC_DIR / "json"
+        for folder in STARTER_PACK_CURATED["json"]:
+            theme_dir = json_src / folder
+            if not (theme_dir / "theme.json").is_file():
+                continue
+            for file_path in sorted(theme_dir.rglob("*")):
+                if file_path.is_file() and not file_path.name.startswith("."):
+                    arcname = f"PSP/GAME/PocketAmp/themes/{folder}/{file_path.relative_to(theme_dir).as_posix()}"
+                    zf.write(file_path, arcname)
+            added_themes += 1
+
+        wsz_src = SRC_DIR / "wsz"
+        for fname in STARTER_PACK_CURATED["wsz"]:
+            wsz_path = wsz_src / fname
+            if wsz_path.is_file():
+                zf.write(wsz_path, f"PSP/GAME/PocketAmp/themes/{fname}")
+                added_wsz += 1
+
+        wp_src = SRC_DIR / "wallpapers"
+        for fname in STARTER_PACK_CURATED["wallpapers"]:
+            wp_path = wp_src / fname
+            if wp_path.is_file():
+                zf.write(wp_path, f"PSP/GAME/PocketAmp/wallpapers/{fname}")
+                added_wps += 1
+
+    size_kb = round(STARTER_PACK_PATH.stat().st_size / 1024, 1)
+    print(
+        f"Built {STARTER_PACK_PATH.name} ({size_kb} KB): "
+        f"{added_themes} JSON themes, {added_wsz} .wsz skins, {added_wps} wallpapers"
+    )
 
 
 def zip_json_theme(theme_dir: Path, zip_out: Path) -> None:
@@ -448,6 +626,8 @@ def build_catalog() -> None:
                 "size_kb": round(dest_wp.stat().st_size / 1024, 1),
                 "install_path": INSTALL_PATHS["wallpaper"],
             })
+
+    build_starter_pack()
 
     CATALOG_PATH.write_text(json.dumps(catalog, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Built catalog.json with {len(catalog)} items:")

@@ -1,0 +1,255 @@
+{
+  "meta": {
+    "name": "SONY WALKMAN LCD",
+    "author": "PocketAmp Team",
+    "version": "1.0"
+  },
+  "screens": {
+    "now_playing": {
+      "bg_color": "#9AA4B2",
+      "bg_image": "bg.png",
+      "elements": [
+        {
+          "type": "album_art",
+          "x": 32,
+          "y": 36,
+          "w": 104,
+          "h": 104,
+          "radius": 3,
+          "shadow": false,
+          "fallback": "assets/default_cover.png"
+        },
+        {
+          "type": "rect",
+          "x": 32,
+          "y": 148,
+          "w": 104,
+          "h": 20,
+          "radius": 2,
+          "color": "#163042"
+        },
+        {
+          "type": "text",
+          "content": "{codec} {sample_rate_khz_tag}",
+          "face": "mono",
+          "font": "sm",
+          "x": 32,
+          "y": 152,
+          "max_w": 104,
+          "color": "#5CE6FF",
+          "scale": 0.78,
+          "align": "center",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "HI-MD DIGITAL",
+          "face": "mono",
+          "font": "sm",
+          "x": 32,
+          "y": 178,
+          "max_w": 104,
+          "color": "#4E8DA6",
+          "scale": 0.74,
+          "align": "center",
+          "scroll": false
+        },
+        {
+          "type": "state_icon",
+          "bind": "playback",
+          "x": 156,
+          "y": 34,
+          "w": 14,
+          "h": 14,
+          "states": {
+            "playing": "assets/lcd_play.png",
+            "paused": "assets/lcd_pause.png",
+            "stopped": "assets/lcd_stop.png"
+          }
+        },
+        {
+          "type": "text",
+          "content": "TRK {track_num}/{track_total}",
+          "face": "mono",
+          "font": "sm",
+          "x": 176,
+          "y": 35,
+          "max_w": 110,
+          "color": "#7AE6FA",
+          "scale": 0.85,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{clock} \u00b7 {battery}",
+          "face": "mono",
+          "font": "sm",
+          "x": 446,
+          "y": 35,
+          "max_w": 120,
+          "color": "#64A8C2",
+          "scale": 0.82,
+          "align": "right",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{title}",
+          "face": "mono",
+          "font": "lg",
+          "x": 156,
+          "y": 62,
+          "max_w": 290,
+          "color": "#D8F9FF",
+          "scale": 0.96,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{artist} \u2014 {album}",
+          "face": "sans",
+          "font": "sm",
+          "x": 156,
+          "y": 88,
+          "max_w": 290,
+          "color": "#6EBAD2",
+          "scale": 0.88,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "visualizer",
+          "view": "cover",
+          "x": 156,
+          "y": 110,
+          "w": 290,
+          "h": 48,
+          "bars": 24,
+          "gap": 3,
+          "color": "#38D9F5",
+          "peak_color": "#E6FCFF",
+          "style": "bars"
+        },
+        {
+          "type": "lyrics",
+          "view": "lyrics",
+          "x": 156,
+          "y": 64,
+          "w": 290,
+          "h": 94,
+          "color": "#4E8EA6",
+          "active_color": "#D8F9FF",
+          "align": "left",
+          "empty_text": "NO LYRICS"
+        },
+        {
+          "type": "visualizer",
+          "view": "viz",
+          "x": 156,
+          "y": 66,
+          "w": 290,
+          "h": 92,
+          "bars": 28,
+          "gap": 2,
+          "color": "#38D9F5",
+          "peak_color": "#FFFFFF",
+          "style": "wave"
+        },
+        {
+          "type": "progress_bar",
+          "x": 156,
+          "y": 170,
+          "w": 290,
+          "h": 8,
+          "rounded": false,
+          "bg_color": "#1A3344",
+          "fill_color": "#38D9F5",
+          "style": "solid"
+        },
+        {
+          "type": "text",
+          "content": "{elapsed}",
+          "face": "mono",
+          "font": "sm",
+          "x": 156,
+          "y": 184,
+          "max_w": 80,
+          "color": "#A6EEFF",
+          "scale": 0.86,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{duration}",
+          "face": "mono",
+          "font": "sm",
+          "x": 446,
+          "y": 184,
+          "max_w": 80,
+          "color": "#64A8C2",
+          "scale": 0.86,
+          "align": "right",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "WALKMAN  DIGITAL AUDIO",
+          "face": "sans",
+          "font": "sm",
+          "x": 54,
+          "y": 234,
+          "max_w": 220,
+          "color": "#1E2630",
+          "scale": 0.86,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "page_dots",
+          "x": 424,
+          "y": 240,
+          "radius": 3,
+          "gap": 10,
+          "count": 3,
+          "color": "#586474",
+          "active_color": "#1B2430"
+        }
+      ]
+    },
+    "library": {
+      "bg_color": "#0D1922",
+      "bg_image": "bg_library.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#D8F4FC",
+        "text_dim": "#6EA4BA",
+        "accent": "#38D9F5",
+        "highlight_bg": "#1B4860",
+        "highlight_text": "#FFFFFF",
+        "border": "#214254",
+        "header_bg": "#122634",
+        "header_text": "#7AE6FA"
+      }
+    },
+    "record": {
+      "bg_color": "#0D1922",
+      "bg_image": "bg_record.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#D8F4FC",
+        "text_dim": "#6EA4BA",
+        "accent": "#38D9F5",
+        "highlight_bg": "#1B4860",
+        "highlight_text": "#FFFFFF",
+        "border": "#214254",
+        "header_bg": "#122634",
+        "header_text": "#7AE6FA"
+      }
+    }
+  }
+}

@@ -1,0 +1,294 @@
+{
+  "meta": {
+    "name": "IPOD CLASSIC",
+    "author": "PocketAmp Team",
+    "version": "1.0"
+  },
+  "screens": {
+    "now_playing": {
+      "bg_color": "#F3F6FA",
+      "bg_image": "bg.png",
+      "elements": [
+        {
+          "type": "state_icon",
+          "bind": "playback",
+          "x": 14,
+          "y": 8,
+          "w": 14,
+          "h": 14,
+          "states": {
+            "playing": "assets/play.png",
+            "paused": "assets/pause.png",
+            "stopped": "assets/stop.png"
+          }
+        },
+        {
+          "type": "text",
+          "content": "Now Playing",
+          "face": "sans",
+          "font": "sm",
+          "x": 34,
+          "y": 9,
+          "max_w": 140,
+          "color": "#1E2530",
+          "scale": 0.95,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{clock}",
+          "face": "sans",
+          "font": "sm",
+          "x": 200,
+          "y": 9,
+          "max_w": 80,
+          "color": "#384252",
+          "scale": 0.9,
+          "align": "center",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{battery}",
+          "face": "sans",
+          "font": "sm",
+          "x": 432,
+          "y": 9,
+          "max_w": 48,
+          "color": "#384252",
+          "scale": 0.85,
+          "align": "right",
+          "scroll": false
+        },
+        {
+          "type": "image",
+          "src": "assets/battery.png",
+          "x": 440,
+          "y": 8,
+          "w": 28,
+          "h": 14,
+          "alpha": 255
+        },
+        {
+          "type": "album_art",
+          "x": 24,
+          "y": 46,
+          "w": 172,
+          "h": 172,
+          "radius": 2,
+          "shadow": true,
+          "fallback": "assets/default_cover.png"
+        },
+        {
+          "type": "text",
+          "content": "{track_num} of {track_total}",
+          "face": "sans",
+          "font": "sm",
+          "x": 216,
+          "y": 48,
+          "max_w": 140,
+          "color": "#647082",
+          "scale": 0.88,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "page_dots",
+          "x": 430,
+          "y": 54,
+          "radius": 3,
+          "gap": 10,
+          "count": 3,
+          "color": "#B8C2D0",
+          "active_color": "#2680E5"
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{title}",
+          "face": "sans",
+          "font": "lg",
+          "x": 216,
+          "y": 72,
+          "max_w": 238,
+          "color": "#11161F",
+          "scale": 1.0,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{artist}",
+          "face": "sans",
+          "font": "md",
+          "x": 216,
+          "y": 102,
+          "max_w": 238,
+          "color": "#455063",
+          "scale": 0.95,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{album}",
+          "face": "sans",
+          "font": "sm",
+          "x": 216,
+          "y": 126,
+          "max_w": 238,
+          "color": "#748094",
+          "scale": 0.9,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "rect",
+          "view": "cover",
+          "x": 216,
+          "y": 148,
+          "w": 92,
+          "h": 18,
+          "radius": 9,
+          "color": "#E2EAF4"
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{codec} {sample_rate_khz_tag}",
+          "face": "sans",
+          "font": "sm",
+          "x": 216,
+          "y": 151,
+          "max_w": 92,
+          "color": "#2B5B9E",
+          "scale": 0.78,
+          "align": "center",
+          "scroll": false
+        },
+        {
+          "type": "progress_bar",
+          "view": "cover",
+          "x": 216,
+          "y": 194,
+          "w": 238,
+          "h": 14,
+          "rounded": true,
+          "bg_color": "#D4DDE9",
+          "fill_color": "#2A85E8",
+          "style": "solid"
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{elapsed}",
+          "face": "sans",
+          "font": "sm",
+          "x": 216,
+          "y": 216,
+          "max_w": 72,
+          "color": "#4A5568",
+          "scale": 0.88,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{duration}",
+          "face": "sans",
+          "font": "sm",
+          "x": 454,
+          "y": 216,
+          "max_w": 72,
+          "color": "#4A5568",
+          "scale": 0.88,
+          "align": "right",
+          "scroll": false
+        },
+        {
+          "type": "lyrics",
+          "view": "lyrics",
+          "x": 216,
+          "y": 72,
+          "w": 238,
+          "h": 112,
+          "color": "#7B8698",
+          "active_color": "#11161F",
+          "align": "left",
+          "empty_text": "NO LYRICS"
+        },
+        {
+          "type": "progress_bar",
+          "view": "lyrics",
+          "x": 216,
+          "y": 198,
+          "w": 238,
+          "h": 8,
+          "rounded": true,
+          "bg_color": "#D4DDE9",
+          "fill_color": "#2A85E8",
+          "style": "solid"
+        },
+        {
+          "type": "visualizer",
+          "view": "viz",
+          "x": 216,
+          "y": 78,
+          "w": 238,
+          "h": 100,
+          "bars": 20,
+          "gap": 3,
+          "color": "#2A85E8",
+          "peak_color": "#134B96",
+          "style": "bars"
+        },
+        {
+          "type": "progress_bar",
+          "view": "viz",
+          "x": 216,
+          "y": 198,
+          "w": 238,
+          "h": 8,
+          "rounded": true,
+          "bg_color": "#D4DDE9",
+          "fill_color": "#2A85E8",
+          "style": "solid"
+        }
+      ]
+    },
+    "library": {
+      "bg_color": "#F4F6FA",
+      "bg_image": "bg_library.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#161C26",
+        "text_dim": "#687488",
+        "accent": "#2A85E8",
+        "highlight_bg": "#2A85E8",
+        "highlight_text": "#FFFFFF",
+        "border": "#D2DAE6",
+        "header_bg": "#E4EAF2",
+        "header_text": "#161C26"
+      }
+    },
+    "record": {
+      "bg_color": "#F4F6FA",
+      "bg_image": "bg_record.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#161C26",
+        "text_dim": "#687488",
+        "accent": "#2A85E8",
+        "highlight_bg": "#2A85E8",
+        "highlight_text": "#FFFFFF",
+        "border": "#D2DAE6",
+        "header_bg": "#E4EAF2",
+        "header_text": "#161C26"
+      }
+    }
+  }
+}

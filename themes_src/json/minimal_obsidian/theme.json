@@ -1,0 +1,234 @@
+{
+  "meta": {
+    "name": "MINIMAL OBSIDIAN",
+    "author": "PocketAmp Team",
+    "version": "1.0"
+  },
+  "screens": {
+    "now_playing": {
+      "bg_color": "#0B0C10",
+      "bg_image": "bg.png",
+      "elements": [
+        {
+          "type": "album_art",
+          "x": 23,
+          "y": 31,
+          "w": 206,
+          "h": 206,
+          "radius": 15,
+          "shadow": true,
+          "fallback": "assets/default_cover.png"
+        },
+        {
+          "type": "rect",
+          "x": 260,
+          "y": 44,
+          "w": 92,
+          "h": 18,
+          "radius": 9,
+          "color": "#1E2232"
+        },
+        {
+          "type": "text",
+          "content": "{codec} {sample_rate_khz_tag}",
+          "face": "sans",
+          "font": "sm",
+          "x": 260,
+          "y": 47,
+          "max_w": 92,
+          "color": "#A5B4FC",
+          "scale": 0.76,
+          "align": "center",
+          "scroll": false
+        },
+        {
+          "type": "page_dots",
+          "x": 420,
+          "y": 53,
+          "radius": 3,
+          "gap": 10,
+          "count": 3,
+          "color": "#383E52",
+          "active_color": "#818CF8"
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{title}",
+          "face": "sans",
+          "font": "lg",
+          "x": 260,
+          "y": 76,
+          "max_w": 184,
+          "color": "#F8FAFC",
+          "scale": 1.0,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{artist}",
+          "face": "sans",
+          "font": "md",
+          "x": 260,
+          "y": 106,
+          "max_w": 184,
+          "color": "#94A3B8",
+          "scale": 0.92,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{album}",
+          "face": "sans",
+          "font": "sm",
+          "x": 260,
+          "y": 128,
+          "max_w": 184,
+          "color": "#64748B",
+          "scale": 0.85,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "lyrics",
+          "view": "lyrics",
+          "x": 260,
+          "y": 74,
+          "w": 184,
+          "h": 82,
+          "color": "#64748B",
+          "active_color": "#F8FAFC",
+          "align": "left",
+          "empty_text": "NO LYRICS"
+        },
+        {
+          "type": "visualizer",
+          "view": "viz",
+          "x": 260,
+          "y": 78,
+          "w": 184,
+          "h": 74,
+          "bars": 18,
+          "gap": 3,
+          "color": "#6366F1",
+          "peak_color": "#C7D2FE",
+          "style": "bars"
+        },
+        {
+          "type": "progress_bar",
+          "x": 260,
+          "y": 168,
+          "w": 184,
+          "h": 5,
+          "rounded": true,
+          "bg_color": "#262B3D",
+          "fill_color": "#6366F1",
+          "thumb_radius": 5,
+          "thumb_color": "#EEF2FF",
+          "halo_radius": 9,
+          "halo_color": "#386366F1",
+          "style": "solid"
+        },
+        {
+          "type": "text",
+          "content": "{elapsed}",
+          "face": "sans",
+          "font": "sm",
+          "x": 260,
+          "y": 180,
+          "max_w": 70,
+          "color": "#94A3B8",
+          "scale": 0.82,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{duration}",
+          "face": "sans",
+          "font": "sm",
+          "x": 444,
+          "y": 180,
+          "max_w": 70,
+          "color": "#64748B",
+          "scale": 0.82,
+          "align": "right",
+          "scroll": false
+        },
+        {
+          "type": "state_icon",
+          "bind": "playback",
+          "x": 260,
+          "y": 212,
+          "w": 14,
+          "h": 14,
+          "states": {
+            "playing": "assets/play.png",
+            "paused": "assets/pause.png",
+            "stopped": "assets/stop.png"
+          }
+        },
+        {
+          "type": "text",
+          "content": "{track_num} / {track_total}",
+          "face": "sans",
+          "font": "sm",
+          "x": 280,
+          "y": 213,
+          "max_w": 80,
+          "color": "#94A3B8",
+          "scale": 0.82,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{clock} \u00b7 {battery}",
+          "face": "sans",
+          "font": "sm",
+          "x": 444,
+          "y": 213,
+          "max_w": 110,
+          "color": "#64748B",
+          "scale": 0.8,
+          "align": "right",
+          "scroll": false
+        }
+      ]
+    },
+    "library": {
+      "bg_color": "#0B0C10",
+      "bg_image": "bg_library.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#F1F5F9",
+        "text_dim": "#64748B",
+        "accent": "#818CF8",
+        "highlight_bg": "#1E2235",
+        "highlight_text": "#C7D2FE",
+        "border": "#222636",
+        "header_bg": "#12141C",
+        "header_text": "#F8FAFC"
+      }
+    },
+    "record": {
+      "bg_color": "#0B0C10",
+      "bg_image": "bg_record.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#F1F5F9",
+        "text_dim": "#64748B",
+        "accent": "#818CF8",
+        "highlight_bg": "#1E2235",
+        "highlight_text": "#C7D2FE",
+        "border": "#222636",
+        "header_bg": "#12141C",
+        "header_text": "#F8FAFC"
+      }
+    }
+  }
+}

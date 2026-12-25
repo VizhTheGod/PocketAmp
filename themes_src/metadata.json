@@ -89,6 +89,26 @@
       "name": "Cyber Deck",
       "author": "PocketAmp Team",
       "tags": ["Cyberpunk", "Game"]
+    },
+    "ipod_classic": {
+      "name": "iPod Classic",
+      "author": "PocketAmp Team",
+      "tags": ["Retro", "Minimal", "Y2K"]
+    },
+    "cassette_deck": {
+      "name": "Cassette Deck",
+      "author": "PocketAmp Team",
+      "tags": ["Retro", "Lo-Fi"]
+    },
+    "sony_walkman_lcd": {
+      "name": "Sony Walkman LCD",
+      "author": "PocketAmp Team",
+      "tags": ["Y2K", "Retro"]
+    },
+    "minimal_obsidian": {
+      "name": "Minimal Obsidian",
+      "author": "PocketAmp Team",
+      "tags": ["Minimal", "Minimal Dark"]
     }
   },
   "wallpapers": {
@@ -101,6 +121,56 @@
       "name": "Retro Wave",
       "author": "PocketAmp Team",
       "tags": ["Retro", "Y2K"]
+    },
+    "xmb_cobalt_wave.png": {
+      "name": "XMB Cobalt Wave",
+      "author": "PocketAmp Team",
+      "tags": ["XMB Wave", "Retro"]
+    },
+    "xmb_amber_silk.png": {
+      "name": "XMB Amber Silk",
+      "author": "PocketAmp Team",
+      "tags": ["XMB Wave", "Minimal Dark"]
+    },
+    "frutiger_aqua_glass.png": {
+      "name": "Frutiger Aqua Glass",
+      "author": "PocketAmp Team",
+      "tags": ["Frutiger Aero", "Y2K"]
+    },
+    "frutiger_emerald_breeze.png": {
+      "name": "Frutiger Emerald Breeze",
+      "author": "PocketAmp Team",
+      "tags": ["Frutiger Aero", "Minimal"]
+    },
+    "pixel_sunset_rooftop.png": {
+      "name": "Pixel Sunset Rooftop",
+      "author": "PocketAmp Team",
+      "tags": ["Pixel Art", "Lo-Fi", "Retro"]
+    },
+    "pixel_starry_train.png": {
+      "name": "Pixel Starry Train",
+      "author": "PocketAmp Team",
+      "tags": ["Pixel Art", "Lo-Fi", "Retro"]
+    },
+    "lofi_rainy_shibuya.png": {
+      "name": "Lo-Fi Rainy Shibuya",
+      "author": "PocketAmp Team",
+      "tags": ["Lo-Fi", "Minimal Dark"]
+    },
+    "lofi_warm_vinyl_dusk.png": {
+      "name": "Lo-Fi Warm Vinyl Dusk",
+      "author": "PocketAmp Team",
+      "tags": ["Lo-Fi", "Retro"]
+    },
+    "minimal_obsidian_grain.png": {
+      "name": "Obsidian Carbon",
+      "author": "PocketAmp Team",
+      "tags": ["Minimal Dark", "Minimal"]
+    },
+    "y2k_chrome_grid.png": {
+      "name": "Y2K Chrome Grid",
+      "author": "PocketAmp Team",
+      "tags": ["Y2K", "Retro"]
     }
   }
 }

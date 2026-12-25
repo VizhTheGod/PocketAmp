@@ -180,6 +180,14 @@ body.modal-open {
   transform: translate(1px, 1px);
 }
 
+.doodle .btn-sky {
+  background-color: var(--mark-sky);
+}
+
+.doodle .btn-sky:hover {
+  background-color: #8bd4ff;
+}
+
 .doodle .btn-yellow {
   background-color: var(--mark-yellow);
 }

@@ -1,0 +1,270 @@
+{
+  "meta": {
+    "name": "CASSETTE DECK",
+    "author": "PocketAmp Team",
+    "version": "1.0"
+  },
+  "screens": {
+    "now_playing": {
+      "bg_color": "#1E1C19",
+      "bg_image": "bg.png",
+      "elements": [
+        {
+          "type": "text",
+          "content": "SIDE A  \u00b7  HI-BIAS TYPE II",
+          "face": "mono",
+          "font": "sm",
+          "x": 38,
+          "y": 37,
+          "max_w": 230,
+          "color": "#2E2822",
+          "scale": 0.8,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "image",
+          "src": "assets/reel.png",
+          "x": 46,
+          "y": 74,
+          "w": 72,
+          "h": 72,
+          "alpha": 255,
+          "spin_rpm": 45.0,
+          "spin_when_playing": true
+        },
+        {
+          "type": "image",
+          "src": "assets/reel.png",
+          "x": 192,
+          "y": 74,
+          "w": 72,
+          "h": 72,
+          "alpha": 255,
+          "spin_rpm": 45.0,
+          "spin_when_playing": true
+        },
+        {
+          "type": "album_art",
+          "x": 306,
+          "y": 22,
+          "w": 66,
+          "h": 66,
+          "radius": 4,
+          "shadow": false,
+          "fallback": "assets/default_cover.png"
+        },
+        {
+          "type": "text",
+          "content": "DECK-01",
+          "face": "mono",
+          "font": "sm",
+          "x": 382,
+          "y": 26,
+          "max_w": 80,
+          "color": "#F59E0B",
+          "scale": 0.85,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{codec}",
+          "face": "mono",
+          "font": "sm",
+          "x": 382,
+          "y": 46,
+          "max_w": 80,
+          "color": "#E6D9C0",
+          "scale": 0.85,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{sample_rate_khz_tag}",
+          "face": "mono",
+          "font": "sm",
+          "x": 382,
+          "y": 64,
+          "max_w": 80,
+          "color": "#A39682",
+          "scale": 0.78,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "state_icon",
+          "bind": "playback",
+          "x": 314,
+          "y": 108,
+          "w": 14,
+          "h": 14,
+          "states": {
+            "playing": "assets/lcd_play.png",
+            "paused": "assets/lcd_pause.png",
+            "stopped": "assets/lcd_stop.png"
+          }
+        },
+        {
+          "type": "text",
+          "content": "TRK {track_num}/{track_total}",
+          "face": "mono",
+          "font": "sm",
+          "x": 334,
+          "y": 109,
+          "max_w": 118,
+          "color": "#FFB84D",
+          "scale": 0.82,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{title}",
+          "face": "mono",
+          "font": "md",
+          "x": 314,
+          "y": 130,
+          "max_w": 138,
+          "color": "#FFD479",
+          "scale": 0.9,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "text",
+          "view": "cover",
+          "content": "{artist}",
+          "face": "mono",
+          "font": "sm",
+          "x": 314,
+          "y": 152,
+          "max_w": 138,
+          "color": "#D9923B",
+          "scale": 0.82,
+          "align": "left",
+          "scroll": true
+        },
+        {
+          "type": "visualizer",
+          "view": "cover",
+          "x": 314,
+          "y": 170,
+          "w": 138,
+          "h": 18,
+          "bars": 14,
+          "gap": 2,
+          "color": "#F59E0B",
+          "peak_color": "#FFE08A",
+          "style": "bars"
+        },
+        {
+          "type": "lyrics",
+          "view": "lyrics",
+          "x": 314,
+          "y": 126,
+          "w": 138,
+          "h": 62,
+          "color": "#A87028",
+          "active_color": "#FFD479",
+          "align": "left",
+          "empty_text": "NO LYRICS"
+        },
+        {
+          "type": "visualizer",
+          "view": "viz",
+          "x": 314,
+          "y": 128,
+          "w": 138,
+          "h": 58,
+          "bars": 16,
+          "gap": 2,
+          "color": "#F59E0B",
+          "peak_color": "#FFE8A3",
+          "style": "bars"
+        },
+        {
+          "type": "progress_bar",
+          "x": 30,
+          "y": 218,
+          "w": 420,
+          "h": 7,
+          "rounded": true,
+          "bg_color": "#3D362E",
+          "fill_color": "#F59E0B",
+          "thumb_radius": 5,
+          "thumb_color": "#FFE099",
+          "style": "solid"
+        },
+        {
+          "type": "text",
+          "content": "{elapsed} / {duration}",
+          "face": "mono",
+          "font": "sm",
+          "x": 30,
+          "y": 234,
+          "max_w": 160,
+          "color": "#E6D9C0",
+          "scale": 0.85,
+          "align": "left",
+          "scroll": false
+        },
+        {
+          "type": "text",
+          "content": "{clock} \u00b7 {battery}",
+          "face": "mono",
+          "font": "sm",
+          "x": 450,
+          "y": 234,
+          "max_w": 120,
+          "color": "#A39682",
+          "scale": 0.82,
+          "align": "right",
+          "scroll": false
+        },
+        {
+          "type": "page_dots",
+          "x": 230,
+          "y": 240,
+          "radius": 3,
+          "gap": 10,
+          "count": 3,
+          "color": "#5C5348",
+          "active_color": "#F59E0B"
+        }
+      ]
+    },
+    "library": {
+      "bg_color": "#1A1815",
+      "bg_image": "bg_library.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#EFE2C8",
+        "text_dim": "#9B8E7A",
+        "accent": "#F59E0B",
+        "highlight_bg": "#3A2B14",
+        "highlight_text": "#FFD479",
+        "border": "#443B30",
+        "header_bg": "#24201B",
+        "header_text": "#FFD479"
+      }
+    },
+    "record": {
+      "bg_color": "#1A1815",
+      "bg_image": "bg_record.png",
+      "dither_covers": false,
+      "palette": {
+        "text": "#EFE2C8",
+        "text_dim": "#9B8E7A",
+        "accent": "#F59E0B",
+        "highlight_bg": "#3A2B14",
+        "highlight_text": "#FFD479",
+        "border": "#443B30",
+        "header_bg": "#24201B",
+        "header_text": "#FFD479"
+      }
+    }
+  }
+}
