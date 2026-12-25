@@ -16,9 +16,10 @@ A homebrew audio player for the Sony PSP, forked from [ZaidRaed4/2TUFF.wav](http
   * Apple Lossless (ALAC) inside `.m4a` containers.
   * Opus decoding via `libopusfile` (native 48 kHz stereo output, Vorbis comments, and embedded `METADATA_BLOCK_PICTURE` cover art).
 * Fast 3-tier library caching (`meta.cache`): reuses FAT directory stat data without per-track `sceIoGetstat` calls, caches folder fingerprint hashes for fast startup classification, and loads uncached metadata progressively without blocking on large 300+ track folders.
-* Winamp 2.x Classic skins (`.wsz`): drop any `.wsz` archive into `themes/` and select it directly. The player unpacks the skin in RAM and reconstructs the 3-window layout (Main + Equalizer + Playlist) across the full 480x272 screen with crisp native pixel Win95 font rendering.
+* Winamp 2.x Classic skins (`.wsz`): drop any `.wsz` archive into `themes/` and select it directly. The player unpacks the skin in a single pass (supporting `.bmp`, `.png`, and `.jpg` sheets) and reconstructs the 3-window layout (Main + live Equalizer + Playlist) across the full 480x272 screen with crisp native pixel Win95 font rendering.
 * Custom JSON themes & visual options: build custom layouts via `theme.json`, use 480x272 PNG backgrounds in `wallpapers/`, enable album art blur backdrops, or override theme accent colors from the settings menu.
-* 6 sound EQ presets (`Off`, `Heavy`, `Pop`, `Jazz`, `Unique`, `Mega Bass`), switchable via `D-Pad Up / Down` on Now Playing, `L + R + Triangle` anywhere, or Settings (`Triangle`).
+* 10-band Winamp-style Graphic EQ (`Preamp` + `60 Hz`–`16 kHz`, `-12` to `+12 dB`) with hardware-optimized TDF-II biquad DSP, smooth peak limiter, and 8 presets (`Off`, `Custom`, `Heavy`, `Pop`, `Jazz`, `Unique`, `Mega Bass`, `Rock`). Live-tunable via `D-Pad Up` (EQ Focus Mode) and `D-Pad Down` (quick preset cycle) on Now Playing, `L + R + Triangle` anywhere, or Settings (`Triangle`).
+* Audioscrobbler `.scrobbler.log` support (Rockbox / Last.fm / ListenBrainz Portable Device Log v1.1): toggle `SCROBBLE: ON` in Settings to log played tracks to `ms0:/.scrobbler.log` (or `ef0:/.scrobbler.log`).
 * Full Unicode & long filename support: renders Vietnamese (both NFC and NFD), Cyrillic (UTF-8 and CP1251), Japanese, Korean, and Chinese text via `assets/fallback.ttf`, paired with a direct FAT32 LFN reader.
 * JPEG and PNG album art (embedded in tags or stored as `cover.jpg` / `cover.png` in the folder) and synced `.lrc` lyrics.
 
@@ -82,7 +83,7 @@ ms0:/PSP/GAME/PocketAmp/
 * `D-Pad Left / Right`: Page jump (or step out/in when browsing folder trees)
 * `Cross (X)`: Open selected item or start playback
 * `Circle (O)`: Go back
-* `Triangle`: Open Settings (pick Theme or Wallpaper from a scrollable list, adjust BG Dim, Accent color, Font, and Sound EQ)
+* `Triangle`: Open Settings (pick Theme or Wallpaper from a scrollable list, adjust BG Dim, Accent color, Font, Equalizer, and Scrobbling)
 * `Square`: Switch library tabs (Albums / Playlists / Trees)
 * `Select`: Toggle Favorite star on a track (or open the Controls sheet at the top-level Library view)
 * `L + Square`: Toggle Shuffle
@@ -92,7 +93,8 @@ ms0:/PSP/GAME/PocketAmp/
 * `Cross (X)`: Play / Pause
 * `D-Pad Left / Right`: Seek backward / forward
 * `L / R`: Previous / Next track
-* `D-Pad Up / Down`: Cycle Sound EQ presets (`Off`, `Heavy`, `Pop`, `Jazz`, `Unique`, `Mega Bass`) — or scroll tracks when the Track Queue (`Square`) is open
+* `D-Pad Up`: Open **EQ Focus Mode** (`Left / Right` pick column, `Up / Down` tune `-12..+12 dB` live, `L / R` cycle presets, `Square` reset flat, `Circle` save & exit) — or scroll up when the Track Queue (`Square`) is open
+* `D-Pad Down`: Quick-cycle Sound EQ presets (`Off`, `Custom`, `Heavy`, `Pop`, `Jazz`, `Unique`, `Mega Bass`, `Rock`) — or scroll down when the Track Queue (`Square`) is open
 * `Triangle`: Switch view (Cover / Lyrics / Visualizer)
 * `Square`: Open the Track Queue overlay (or browse tracks directly inside the `.wsz` Playlist window)
 * `Select`: Toggle Favorite on the current track
@@ -251,7 +253,7 @@ This builds the source and outputs `EBOOT.PBP` in the repository root.
 ## Credits
 
 * Original 2TUFF.wav player and engine by [ZaidRaed4](https://github.com/ZaidRaed4/2TUFF.wav).
-* PocketAmp expansion (`libFLAC` Hi-Res support, M4A/AAC/ALAC decoding, Opus decoding, 3-tier library caching, EQ presets, JSON theme engine, full-screen Winamp `.wsz` loader, FAT32 LFN & Unicode font rendering) by Vizh.
+* PocketAmp expansion (`libFLAC` Hi-Res support, M4A/AAC/ALAC decoding, Opus decoding, 3-tier library caching, 10-band custom EQ DSP, `.scrobbler.log` scrobbling, JSON theme engine, full-screen Winamp `.wsz` loader, FAT32 LFN & Unicode font rendering) by Vizh.
 * Font and library licenses are listed in [licenses/README.md](licenses/README.md).
 
 ## License

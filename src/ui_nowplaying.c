@@ -164,6 +164,184 @@ static void corner(int x, int y, int dx, int dy, unsigned int col)
     gfx_quad((float)x, (float)y, 2, (float)(dy * 12), col);
 }
 
+static void eq_adjust_col(int col, int delta)
+{
+    int preamp = 0;
+    int bands[AUDIO_EQ_BANDS];
+    audio_eq_get_effective(&preamp, bands);
+    if (col <= 0) {
+        audio_eq_set_preamp(preamp + delta);
+    } else if (col <= AUDIO_EQ_BANDS) {
+        audio_eq_set_band(col - 1, bands[col - 1] + delta);
+    }
+}
+
+void eq_focus_input(float dt)
+{
+    int col = g_app.eq_edit_col;
+    if (col < 0) col = 0;
+    if (col > AUDIO_EQ_BANDS) col = AUDIO_EQ_BANDS;
+
+    if (PRESSED(PSP_CTRL_CIRCLE)) {
+        g_app.eq_edit_mode = 0;
+        g_app.eq_rep_dir   = 0;
+        config_save();
+        return;
+    }
+
+    if (PRESSED(PSP_CTRL_LEFT) && col > 0)
+        col--;
+    if (PRESSED(PSP_CTRL_RIGHT) && col < AUDIO_EQ_BANDS)
+        col++;
+    g_app.eq_edit_col = col;
+
+    if (PRESSED(PSP_CTRL_UP)) {
+        eq_adjust_col(col, +1);
+        g_app.eq_rep_dir = +1;
+        g_app.eq_rep_t   = 0.28f;
+    } else if (PRESSED(PSP_CTRL_DOWN)) {
+        eq_adjust_col(col, -1);
+        g_app.eq_rep_dir = -1;
+        g_app.eq_rep_t   = 0.28f;
+    } else if (g_app.eq_rep_dir == +1 && HELD(PSP_CTRL_UP)) {
+        g_app.eq_rep_t -= dt;
+        if (g_app.eq_rep_t <= 0.0f) {
+            eq_adjust_col(col, +1);
+            g_app.eq_rep_t = 0.075f;
+        }
+    } else if (g_app.eq_rep_dir == -1 && HELD(PSP_CTRL_DOWN)) {
+        g_app.eq_rep_t -= dt;
+        if (g_app.eq_rep_t <= 0.0f) {
+            eq_adjust_col(col, -1);
+            g_app.eq_rep_t = 0.075f;
+        }
+    } else {
+        g_app.eq_rep_dir = 0;
+    }
+
+    if (PRESSED(PSP_CTRL_LTRIGGER)) {
+        char toast[48];
+        audio_cycle_eq(-1);
+        snprintf(toast, sizeof(toast), "EQ: %s", audio_eq_name());
+        theme_json_set_toast(toast, 0);
+    }
+    if (PRESSED(PSP_CTRL_RTRIGGER)) {
+        char toast[48];
+        audio_cycle_eq(+1);
+        snprintf(toast, sizeof(toast), "EQ: %s", audio_eq_name());
+        theme_json_set_toast(toast, 0);
+    }
+    if (PRESSED(PSP_CTRL_SQUARE)) {
+        audio_eq_reset_custom();
+        theme_json_set_toast("EQ RESET: 0dB", 0);
+    }
+    if (PRESSED(PSP_CTRL_START) || PRESSED(PSP_CTRL_CROSS)) {
+        audio_toggle_pause();
+    }
+}
+
+void eq_focus_draw_overlay(void)
+{
+    static const char *const short_lbl[11] = {
+        "PRE", "60", "170", "310", "600", "1k", "3k", "6k", "12k", "14k", "16k"
+    };
+    const int ow = 424, oh = 184;
+    const int ox = (SCR_W - ow) / 2;
+    const int oy = (SCR_H - oh) / 2;
+    const int hdr_y = oy + 6;
+    const int track_y = oy + 46;
+    const int track_h = 84;
+    const int mid_y = track_y + track_h / 2;
+    const int col_w = 32;
+    const int start_x = ox + 40;
+    int preamp = 0;
+    int bands[AUDIO_EQ_BANDS];
+    int sel = g_app.eq_edit_col;
+    int c, cur_val;
+    char hdr[64], vbuf[16];
+
+    if (sel < 0) sel = 0;
+    if (sel > AUDIO_EQ_BANDS) sel = AUDIO_EQ_BANDS;
+
+    audio_eq_get_effective(&preamp, bands);
+    cur_val = (sel == 0) ? preamp : bands[sel - 1];
+
+    gfx_quad(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, 155));
+    gfx_quad((float)ox, (float)oy, (float)ow, (float)oh, TH.panel);
+    gfx_rect_outline((float)ox, (float)oy, (float)ow, (float)oh, 1.0f, TH.rule);
+    gfx_quad((float)ox, (float)oy, 3.0f, (float)oh, TH.accent);
+
+    snprintf(hdr, sizeof(hdr), "EQ [%s]", audio_eq_name());
+    text_put(F_SM, ox + 12, hdr_y, TH.accent, hdr);
+
+    snprintf(hdr, sizeof(hdr), "%s: %+ddB",
+             (sel == 0) ? "PREAMP" : audio_eq_band_label(sel - 1), cur_val);
+    text_put_right(F_SM, ox + ow - 12, hdr_y, TH.ink, hdr);
+    ui_rule(ox + 6, oy + 24, ow - 12);
+
+    /* dB scale ticks on left margin */
+    text_put_scaled(F_SM, ox + 8, track_y - 3, TH.ink_mute, "+12", 0.78f);
+    text_put_scaled(F_SM, ox + 16, mid_y - 5,  TH.ink_mute, "0",   0.78f);
+    text_put_scaled(F_SM, ox + 8, track_y + track_h - 9, TH.ink_mute, "-12", 0.78f);
+
+    /* Subtle 0 dB reference line */
+    gfx_quad((float)(start_x - 2), (float)mid_y, (float)(11 * col_w + 16), 1.0f, TH.rule);
+
+    for (c = 0; c < 11; c++) {
+        int val = (c == 0) ? preamp : bands[c - 1];
+        int is_sel = (c == sel);
+        int cx_box = start_x + c * col_w + ((c > 0) ? 10 : 0);
+        int cx = cx_box + col_w / 2;
+        int ty = track_y + ((12 - val) * (track_h - 8)) / 24;
+        int thumb_cy = ty + 4;
+        unsigned int bar_col = is_sel ? TH.accent : TH.meter_on;
+        int tw;
+
+        if (c == 1) {
+            /* Divider between Preamp and 10-band EQ */
+            gfx_quad((float)(cx_box - 6), (float)(track_y - 6), 1.0f, (float)(track_h + 24), TH.rule);
+        }
+
+        if (is_sel) {
+            gfx_quad((float)(cx_box - 1), (float)(oy + 27), (float)(col_w + 2),
+                     (float)(track_h + 44), RGBA(255, 255, 255, 18));
+            gfx_rect_outline((float)(cx_box - 1), (float)(oy + 27), (float)(col_w + 2),
+                             (float)(track_h + 44), 1.5f, TH.accent);
+        }
+
+        /* Value readout above track */
+        snprintf(vbuf, sizeof(vbuf), "%+d", val);
+        tw = (int)(text_w(F_SM, vbuf) * 0.78f + 0.5f);
+        text_put_scaled(F_SM, cx - tw / 2, oy + 30,
+                        is_sel ? TH.accent : TH.ink_dim, vbuf, 0.78f);
+
+        /* Slider groove */
+        gfx_quad((float)(cx - 2), (float)track_y, 4.0f, (float)track_h, TH.meter_off);
+
+        /* Active boost/cut fill from 0 dB centerline */
+        if (audio_get_eq() != EQ_OFF) {
+            if (thumb_cy < mid_y) {
+                gfx_quad((float)(cx - 2), (float)thumb_cy, 4.0f, (float)(mid_y - thumb_cy), bar_col);
+            } else if (thumb_cy > mid_y) {
+                gfx_quad((float)(cx - 2), (float)mid_y, 4.0f, (float)(thumb_cy - mid_y), bar_col);
+            }
+        }
+
+        /* Slider thumb */
+        gfx_quad((float)(cx - 7), (float)ty, 14.0f, 8.0f, is_sel ? TH.ink : TH.ink_dim);
+        gfx_quad((float)(cx - 5), (float)(ty + 3), 10.0f, 2.0f, is_sel ? TH.accent : TH.panel);
+
+        /* Band label below track */
+        tw = (int)(text_w(F_SM, short_lbl[c]) * 0.78f + 0.5f);
+        text_put_scaled(F_SM, cx - tw / 2, track_y + track_h + 7,
+                        is_sel ? TH.ink : TH.ink_dim, short_lbl[c], 0.78f);
+    }
+
+    ui_rule(ox + 6, oy + oh - 22, ow - 12);
+    text_put_scaled(F_SM, ox + 12, oy + oh - 17, TH.ink_mute,
+                    "L/R PRESET   [] RESET   O SAVE", 0.85f);
+}
+
 static void draw_queue_overlay(const Record *r)
 {
     const int ow = 360, oh = 204;
@@ -273,7 +451,9 @@ void scr_nowplaying(void)
     can_scrub = (total_ms > 0) &&
                 (st == AUDIO_PLAYING || st == AUDIO_PAUSED);
 
-    if (g_app.np_queue_open) {
+    if (g_app.eq_edit_mode) {
+        eq_focus_input(dt);
+    } else if (g_app.np_queue_open) {
         if (g_app.np_queue_sel < 0) g_app.np_queue_sel = 0;
         if (g_app.np_queue_sel >= r->track_count) g_app.np_queue_sel = r->track_count - 1;
 
@@ -305,9 +485,13 @@ void scr_nowplaying(void)
         if (can_scrub && PRESSED(PSP_CTRL_RIGHT)) scrub_begin(+1);
         if (can_scrub && PRESSED(PSP_CTRL_LEFT))  scrub_begin(-1);
 
-        if (PRESSED(PSP_CTRL_UP) || PRESSED(PSP_CTRL_DOWN)) {
+        if (PRESSED(PSP_CTRL_UP)) {
+            scrub_end();
+            g_app.eq_edit_mode = 1;
+            g_app.eq_rep_dir   = 0;
+        } else if (PRESSED(PSP_CTRL_DOWN)) {
             char toast[48];
-            audio_cycle_eq(PRESSED(PSP_CTRL_UP) ? +1 : -1);
+            audio_cycle_eq(+1);
             config_save();
             snprintf(toast, sizeof(toast), "SOUND: %s", audio_eq_name());
             theme_json_set_toast(toast, 0);
@@ -320,81 +504,83 @@ void scr_nowplaying(void)
         return;
     }
 
-    if (PRESSED(PSP_CTRL_SELECT)) {
-        app_toggle_favorite(&r->tracks[g_app.np_index]);
-        if (!g_app.play_rec) { scrub_end(); g_app.screen = SCREEN_LIBRARY; return; }
-        r = g_app.play_rec;
-        if (g_app.np_index >= r->track_count) g_app.np_index = r->track_count - 1;
-        if (g_app.np_index < 0) g_app.np_index = 0;
-        if (g_app.np_queue_sel >= r->track_count) g_app.np_queue_sel = r->track_count - 1;
-        if (g_app.np_queue_sel < 0) g_app.np_queue_sel = 0;
-    }
+    if (!g_app.eq_edit_mode) {
+        if (PRESSED(PSP_CTRL_SELECT)) {
+            app_toggle_favorite(&r->tracks[g_app.np_index]);
+            if (!g_app.play_rec) { scrub_end(); g_app.screen = SCREEN_LIBRARY; return; }
+            r = g_app.play_rec;
+            if (g_app.np_index >= r->track_count) g_app.np_index = r->track_count - 1;
+            if (g_app.np_index < 0) g_app.np_index = 0;
+            if (g_app.np_queue_sel >= r->track_count) g_app.np_queue_sel = r->track_count - 1;
+            if (g_app.np_queue_sel < 0) g_app.np_queue_sel = 0;
+        }
 
-    if (PRESSED(PSP_CTRL_START))  { scrub_end(); audio_toggle_pause(); }
+        if (PRESSED(PSP_CTRL_START))  { scrub_end(); audio_toggle_pause(); }
 
-    if (PRESSED(PSP_CTRL_TRIANGLE)) {
-        if (g_app.np_view == NP_VIEW_COVER) {
+        if (PRESSED(PSP_CTRL_TRIANGLE)) {
+            if (g_app.np_view == NP_VIEW_COVER) {
 #if LYRICS_ENABLED
-            g_app.np_view = NP_VIEW_LYRICS;
+                g_app.np_view = NP_VIEW_LYRICS;
 #elif VIZ_ENABLED
-            g_app.np_view = NP_VIEW_VIZ;
+                g_app.np_view = NP_VIEW_VIZ;
 #endif
-        } else if (g_app.np_view == NP_VIEW_LYRICS) {
+            } else if (g_app.np_view == NP_VIEW_LYRICS) {
 #if VIZ_ENABLED
-            g_app.np_view = NP_VIEW_VIZ;
+                g_app.np_view = NP_VIEW_VIZ;
 #else
-            g_app.np_view = NP_VIEW_COVER;
+                g_app.np_view = NP_VIEW_COVER;
 #endif
-        } else {
-            g_app.np_view = NP_VIEW_COVER;
+            } else {
+                g_app.np_view = NP_VIEW_COVER;
+            }
         }
-    }
 
-    if ((HELD(PSP_CTRL_LTRIGGER) && PRESSED(PSP_CTRL_SQUARE)) ||
-        (HELD(PSP_CTRL_SQUARE)   && PRESSED(PSP_CTRL_LTRIGGER))) {
-        g_app.shuffle = !g_app.shuffle;
-        g_pressed &= ~(PSP_CTRL_SQUARE | PSP_CTRL_LTRIGGER);
-        theme_json_set_toast(g_app.shuffle ? "SHUFFLE: ON" : "SHUFFLE: OFF", 0);
-    }
-
-    if ((HELD(PSP_CTRL_RTRIGGER) && PRESSED(PSP_CTRL_SQUARE)) ||
-        (HELD(PSP_CTRL_SQUARE)   && PRESSED(PSP_CTRL_RTRIGGER))) {
-        g_app.repeat_mode = (g_app.repeat_mode + 1) % 3;
-        g_pressed &= ~(PSP_CTRL_SQUARE | PSP_CTRL_RTRIGGER);
-        config_save();
-        theme_json_set_toast(g_app.repeat_mode == REPEAT_ONE ? "REPEAT: ONE" :
-                             g_app.repeat_mode == REPEAT_ALL ? "REPEAT: ALL" :
-                                                               "REPEAT: OFF", 0);
-    }
-
-    if (PRESSED(PSP_CTRL_SQUARE) && !HELD(PSP_CTRL_LTRIGGER) && !HELD(PSP_CTRL_RTRIGGER)) {
-        g_app.np_queue_open = !g_app.np_queue_open;
-        if (g_app.np_queue_open) {
-            g_app.np_queue_sel = g_app.np_index;
-            scrub_end();
+        if ((HELD(PSP_CTRL_LTRIGGER) && PRESSED(PSP_CTRL_SQUARE)) ||
+            (HELD(PSP_CTRL_SQUARE)   && PRESSED(PSP_CTRL_LTRIGGER))) {
+            g_app.shuffle = !g_app.shuffle;
+            g_pressed &= ~(PSP_CTRL_SQUARE | PSP_CTRL_LTRIGGER);
+            theme_json_set_toast(g_app.shuffle ? "SHUFFLE: ON" : "SHUFFLE: OFF", 0);
         }
-    }
 
-    if (PRESSED(PSP_CTRL_LTRIGGER) && !HELD(PSP_CTRL_SQUARE)) {
-        int can_prev = g_app.shuffle ? (r->track_count > 1)
-                     : (g_app.np_index > 0 || (g_app.repeat_mode == REPEAT_ALL && r->track_count > 1));
-        if (can_prev && g_app.l_replay_t > 0.0f &&
-            (g_app.time - g_app.l_replay_t) <= L_DOUBLE_S) {
-            start_play(prev_track_index(g_app.np_index), 1, 0);
-            g_app.l_replay_t = 0.0f;
-        } else {
-            start_play(g_app.np_index, 1, 0);
-            g_app.l_replay_t = g_app.time;
+        if ((HELD(PSP_CTRL_RTRIGGER) && PRESSED(PSP_CTRL_SQUARE)) ||
+            (HELD(PSP_CTRL_SQUARE)   && PRESSED(PSP_CTRL_RTRIGGER))) {
+            g_app.repeat_mode = (g_app.repeat_mode + 1) % 3;
+            g_pressed &= ~(PSP_CTRL_SQUARE | PSP_CTRL_RTRIGGER);
+            config_save();
+            theme_json_set_toast(g_app.repeat_mode == REPEAT_ONE ? "REPEAT: ONE" :
+                                 g_app.repeat_mode == REPEAT_ALL ? "REPEAT: ALL" :
+                                                                   "REPEAT: OFF", 0);
         }
-    }
 
-    if (PRESSED(PSP_CTRL_RTRIGGER) && !HELD(PSP_CTRL_SQUARE)) {
-        if (g_app.shuffle && r->track_count > 1)
-            start_play(next_track_index(g_app.np_index), 1, 0);
-        else if (g_app.np_index < r->track_count - 1)
-            start_play(g_app.np_index + 1, 1, 0);
-        else if (g_app.repeat_mode != REPEAT_OFF && r->track_count > 0)
-            start_play(0, 1, 0);
+        if (PRESSED(PSP_CTRL_SQUARE) && !HELD(PSP_CTRL_LTRIGGER) && !HELD(PSP_CTRL_RTRIGGER)) {
+            g_app.np_queue_open = !g_app.np_queue_open;
+            if (g_app.np_queue_open) {
+                g_app.np_queue_sel = g_app.np_index;
+                scrub_end();
+            }
+        }
+
+        if (PRESSED(PSP_CTRL_LTRIGGER) && !HELD(PSP_CTRL_SQUARE)) {
+            int can_prev = g_app.shuffle ? (r->track_count > 1)
+                         : (g_app.np_index > 0 || (g_app.repeat_mode == REPEAT_ALL && r->track_count > 1));
+            if (can_prev && g_app.l_replay_t > 0.0f &&
+                (g_app.time - g_app.l_replay_t) <= L_DOUBLE_S) {
+                start_play(prev_track_index(g_app.np_index), 1, 0);
+                g_app.l_replay_t = 0.0f;
+            } else {
+                start_play(g_app.np_index, 1, 0);
+                g_app.l_replay_t = g_app.time;
+            }
+        }
+
+        if (PRESSED(PSP_CTRL_RTRIGGER) && !HELD(PSP_CTRL_SQUARE)) {
+            if (g_app.shuffle && r->track_count > 1)
+                start_play(next_track_index(g_app.np_index), 1, 0);
+            else if (g_app.np_index < r->track_count - 1)
+                start_play(g_app.np_index + 1, 1, 0);
+            else if (g_app.repeat_mode != REPEAT_OFF && r->track_count > 0)
+                start_play(0, 1, 0);
+        }
     }
 
     if (can_scrub && !g_app.np_queue_open) {
@@ -445,7 +631,9 @@ void scr_nowplaying(void)
 
     if (theme_json_has_nowplaying()) {
         theme_json_render_nowplaying(dt);
-        if (g_app.np_queue_open && !theme_json_has_track_list())
+        if (g_app.eq_edit_mode && !(theme_json_is_wsz() && theme_json_wsz_has_eq()))
+            eq_focus_draw_overlay();
+        else if (g_app.np_queue_open && !theme_json_has_track_list())
             draw_queue_overlay(r);
         return;
     }
@@ -553,6 +741,8 @@ void scr_nowplaying(void)
     ui_meter(F_SM, PAD, y0 + 54, (SCR_W - 2 * PAD) / font_cw(F_SM),
              disp_prog, TH.accent, TH.meter_off);
 
-    if (g_app.np_queue_open)
+    if (g_app.eq_edit_mode)
+        eq_focus_draw_overlay();
+    else if (g_app.np_queue_open)
         draw_queue_overlay(r);
 }

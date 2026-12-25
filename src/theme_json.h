@@ -18,6 +18,8 @@ void        theme_json_unload(void);
 int         theme_json_reload(void);
 
 int         theme_json_is_active(void);
+int         theme_json_is_wsz(void);
+int         theme_json_wsz_has_eq(void);
 const char *theme_json_active_folder(void);
 const char *theme_json_display_name(void);
 

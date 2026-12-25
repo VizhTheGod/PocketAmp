@@ -182,6 +182,12 @@ typedef struct {
     char           version[24];
     int            is_wsz;
     Texture       *wsz_numbers_tex;
+    Texture       *wsz_eq_tex;
+    int            wsz_eq_has_window;
+    int            wsz_eq_has_on_led;
+    int            wsz_eq_has_sliders;
+    int            wsz_eq_has_thumb;
+    int            wsz_eq_has_thumb_pressed;
     unsigned int   wsz_sel_bg;
 
     ThemeScreenCfg np_cfg;
@@ -1539,9 +1545,11 @@ static void compose_wsz_main_window(WszSurface *bg,
     if (!wsz_surface_create(&win, 275, 116, base))
         return;
 
-    /* 1. Full 1:1 main.bmp (0, 0, 275 x 116) */
-    if (main_bmp && main_bmp->px && main_bmp->w >= 275 && main_bmp->h >= 116) {
-        wsz_blit_nn(&win, 0, 0, 275, 116, main_bmp, 0, 0, 275, 116);
+    /* 1. Full 1:1 main.bmp (0, 0, 275 x 116), tolerating slightly cropped vintage sheets */
+    if (main_bmp && main_bmp->px && main_bmp->w >= 260 && main_bmp->h >= 110) {
+        int mw = (main_bmp->w < 275) ? main_bmp->w : 275;
+        int mh = (main_bmp->h < 116) ? main_bmp->h : 116;
+        wsz_blit_nn(&win, 0, 0, 275, 116, main_bmp, 0, 0, mw, mh);
     } else {
         wsz_fill_rect(&win, 0, 0, 275, 116, base);
         wsz_bevel_rect(&win, 0, 0, 275, 116,
@@ -1550,9 +1558,12 @@ static void compose_wsz_main_window(WszSurface *bg,
     }
 
     /* 2. Active Titlebar from titlebar.bmp (27, 0, 275 x 14) -> (0, 0, 275 x 14) */
-    if (titlebar && titlebar->px && titlebar->w >= 275 && titlebar->h >= 14) {
+    if (titlebar && titlebar->px && titlebar->w >= 260 && titlebar->h >= 12) {
         int tx = (titlebar->w >= 302) ? 27 : 0;
-        wsz_blit_nn(&win, 0, 0, 275, 14, titlebar, tx, 0, 275, 14);
+        int tw = titlebar->w - tx;
+        int th = (titlebar->h < 14) ? titlebar->h : 14;
+        if (tw > 275) tw = 275;
+        wsz_blit_nn(&win, 0, 0, 275, 14, titlebar, tx, 0, tw, th);
     }
 
     /* 7. MONO (212, 41, 29x12) & STEREO (239, 41, 29x12) from monoster.bmp */
@@ -1601,7 +1612,7 @@ static void compose_wsz_main_window(WszSurface *bg,
 
     /* 10. Seekbar trough (16, 72, 248x10): keep main.bmp artwork intact when main_bmp exists;
      *     only blit posbar.bmp trough if main_bmp is missing. */
-    if (!(main_bmp && main_bmp->px && main_bmp->w >= 275 && main_bmp->h >= 116)) {
+    if (!(main_bmp && main_bmp->px && main_bmp->w >= 260 && main_bmp->h >= 110)) {
         if (posbar && posbar->px && posbar->w >= 248 && posbar->h >= 10) {
             if (surface_rect_has_content(posbar, 0, 0, 248, 10))
                 wsz_blit_nn(&win, 16, 72, 248, 10, posbar, 0, 0, 248, 10);
@@ -1631,56 +1642,30 @@ static void compose_wsz_eq_window(WszSurface *bg,
                                   const WszPalette *pal,
                                   int *out_has_eq_bmp)
 {
-    /* Classic hi-fi smile EQ curve (0..27 frame index & thumb Y offset inside 63px track) */
-    static const int band_x[11]     = { 21, 78, 96, 114, 132, 150, 168, 186, 204, 222, 240 };
-    static const int band_frame[11] = { 18, 22, 20, 16,  13,  12,  14,  17,  20,  23,  24  };
-    static const int band_ty[11]    = { 16, 10, 14, 21,  27,  29,  25,  19,  14,  9,   7   };
-    int i;
     WszSurface win;
 
     if (out_has_eq_bmp) *out_has_eq_bmp = 0;
 
-    if (eqmain && eqmain->px && eqmain->w >= 275 && eqmain->h >= 116) {
+    if (eqmain && eqmain->px && eqmain->w >= 260 && eqmain->h >= 110) {
+        int ew = (eqmain->w < 275) ? eqmain->w : 275;
+        int eh = (eqmain->h < 116) ? eqmain->h : 116;
         if (!wsz_surface_create(&win, 275, 116, pal->mb_avg_color))
             return;
         if (out_has_eq_bmp) *out_has_eq_bmp = 1;
 
-        /* 1. Base EQ window (0, 0, 275 x 116) */
-        wsz_blit_nn(&win, 0, 0, 275, 116, eqmain, 0, 0, 275, 116);
+        /* 1. Base EQ window (0, 0, 275 x 116), clamped for vintage sheets */
+        wsz_blit_nn(&win, 0, 0, 275, 116, eqmain, 0, 0, ew, eh);
 
         /* 2. Active EQ titlebar at (0, 134, 275 x 14) pasted over (0, 0, 275 x 14) */
-        if (eqmain->h >= 148 && surface_rect_has_content(eqmain, 0, 134, 275, 14)) {
-            wsz_blit_nn(&win, 0, 0, 275, 14, eqmain, 0, 134, 275, 14);
+        if (eqmain->h >= 148 && surface_rect_has_content(eqmain, 0, 134, ew, 14)) {
+            wsz_blit_nn(&win, 0, 0, 275, 14, eqmain, 0, 134, ew, 14);
         }
 
-        /* 3. ON button at (14, 18, 26x12) and AUTO button at (40, 18, 32x12) */
+        /* 3. Static AUTO button at (40, 18, 32x12); ON LED and all 11 sliders are drawn live */
         if (eqmain->h >= 131) {
-            int on_sx   = (eqmain->w >= 95 && surface_rect_has_content(eqmain, 69, 119, 26, 12)) ? 69 : 10;
             int auto_sx = (eqmain->w >= 127 && surface_rect_has_content(eqmain, 95, 119, 32, 12)) ? 95 : 36;
-            if (surface_rect_has_content(eqmain, on_sx, 119, 26, 12))
-                wsz_blit_nn(&win, 14, 18, 26, 12, eqmain, on_sx, 119, 26, 12);
             if (eqmain->w >= auto_sx + 32 && surface_rect_has_content(eqmain, auto_sx, 119, 32, 12))
                 wsz_blit_nn(&win, 40, 18, 32, 12, eqmain, auto_sx, 119, 32, 12);
-        }
-
-        /* 4. Preamp (x = 21) + 10 EQ Band Sliders (x = 78..240, step 18px) at y = 38 (h = 63) */
-        for (i = 0; i < 11; i++) {
-            int bx = band_x[i];
-            int by = 38;
-            int fr = band_frame[i];
-            int f_col = fr % 14;
-            int f_row = fr / 14;
-            int sx = 13 + f_col * 15;
-            int sy = 164 + f_row * 65;
-
-            if (eqmain->w >= sx + 14 && eqmain->h >= sy + 63 &&
-                surface_rect_has_content(eqmain, sx, sy, 14, 63)) {
-                wsz_blit_nn(&win, bx, by, 14, 63, eqmain, sx, sy, 14, 63);
-            }
-
-            if (eqmain->h >= 175 && surface_rect_has_content(eqmain, 0, 164, 11, 11)) {
-                wsz_blit_nn(&win, bx + 1, by + band_ty[i], 11, 11, eqmain, 0, 164, 11, 11);
-            }
         }
 
         wsz_blit_linear(bg, ox, oy, WSZ_EQ_W, WSZ_EQ_H, &win, 0, 0, 275, 116);
@@ -1691,6 +1676,57 @@ static void compose_wsz_eq_window(WszSurface *bg,
     /* Fallback when eqmain.bmp is absent: build a 312x136 frame at (0, 136) */
     compose_wsz_panel_frame(bg, ox, oy, WSZ_EQ_W, WSZ_EQ_H,
                             pledit, main_bmp, pal->mb_avg_color, pal->viscolor[0]);
+}
+
+/* Pack eqmain.bmp dynamic sprites (y=119..292, x=0..223) into a compact 224x174
+ * (256x256 POT = 256 KB) texture so sliders and ON LED animate live at 60fps. */
+static Texture *build_wsz_eq_sprites(const WszSurface *eqmain,
+                                     int *out_has_on_led,
+                                     int *out_has_sliders,
+                                     int *out_has_thumb,
+                                     int *out_has_thumb_pressed)
+{
+    WszSurface spr;
+    Texture *t;
+    int cw, ch;
+
+    if (out_has_on_led)        *out_has_on_led = 0;
+    if (out_has_sliders)       *out_has_sliders = 0;
+    if (out_has_thumb)         *out_has_thumb = 0;
+    if (out_has_thumb_pressed) *out_has_thumb_pressed = 0;
+
+    if (!eqmain || !eqmain->px || eqmain->w < 100 || eqmain->h < 131)
+        return NULL;
+
+    if (!wsz_surface_create(&spr, 224, 174, RGBA(0, 0, 0, 0)))
+        return NULL;
+
+    cw = (eqmain->w < 224) ? eqmain->w : 224;
+    ch = eqmain->h - 119;
+    if (ch > 174) ch = 174;
+    if (ch > 0)
+        wsz_blit_nn(&spr, 0, 0, cw, ch, eqmain, 0, 119, cw, ch);
+
+    if (out_has_on_led && eqmain->w >= 95 && eqmain->h >= 131 &&
+        surface_rect_has_content(eqmain, 10, 119, 26, 12) &&
+        surface_rect_has_content(eqmain, 69, 119, 26, 12))
+        *out_has_on_led = 1;
+
+    if (out_has_sliders && eqmain->w >= 222 && eqmain->h >= 292 &&
+        surface_rect_has_content(eqmain, 13, 164, 14, 63))
+        *out_has_sliders = 1;
+
+    if (out_has_thumb && eqmain->w >= 11 && eqmain->h >= 175 &&
+        surface_rect_has_content(eqmain, 0, 164, 11, 11))
+        *out_has_thumb = 1;
+
+    if (out_has_thumb_pressed && eqmain->w >= 11 && eqmain->h >= 187 &&
+        surface_rect_has_content(eqmain, 0, 176, 11, 11))
+        *out_has_thumb_pressed = 1;
+
+    t = wsz_surface_to_texture(&spr);
+    wsz_free_surface(&spr);
+    return register_generated_texture("_wsz_eq_spr", t);
 }
 
 static void compose_wsz_playlist_window(WszSurface *bg,
@@ -1813,7 +1849,7 @@ static Texture *build_wsz_library_bg(const WszSurface *main_bmp,
     compose_wsz_header(&bg, pledit, titlebar, main_bmp, base);
     compose_wsz_panel_frame(&bg, 0, 20, SCR_W, SCR_H - 20,
                             pledit, main_bmp, base, pal->pl_normal_bg);
-    if (main_bmp && main_bmp->px && main_bmp->w >= 275 && main_bmp->h >= 116) {
+    if (main_bmp && main_bmp->px && main_bmp->w >= 260 && main_bmp->h >= 110) {
         wsz_tile_nn(&bg, 6, 26, SCR_W - 12, SCR_H - 32, main_bmp, 8, 20, 120, 68);
         wsz_fill_rect(&bg, 6, 26, SCR_W - 12, SCR_H - 32,
                       (pal->pl_normal_bg & 0x00FFFFFFu) | (218u << 24));
@@ -1913,24 +1949,27 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
 {
     char wsz_path[512];
     const Theme *base_th = &THEME_TABLE[1];
+    WszArchive *arc;
     WszSurface main_bmp = {0}, titlebar = {0}, eqmain = {0}, pledit = {0};
     WszSurface cbuttons = {0}, posbar = {0}, monoster = {0};
     WszSurface playpaus = {0}, shufrep = {0}, volume = {0}, balance = {0};
     WszSurface numbers  = {0};
     WszPalette pal;
-    Texture *np_bg, *lib_bg, *thumb_tex, *numbers_tex = NULL;
+    Texture *np_bg, *lib_bg, *thumb_tex, *numbers_tex = NULL, *eq_tex = NULL;
     Texture *pp_play = NULL, *pp_pause = NULL, *pp_stop = NULL;
     Texture *cb_play = NULL, *cb_pause = NULL, *cb_stop = NULL;
     Texture *shuf_on = NULL, *shuf_off = NULL;
     ThemeElement *el;
     uint32_t marquee_col, kbps_col, khz_col;
     int has_eq_bmp = 0;
+    int eq_has_on = 0, eq_has_sliders = 0, eq_has_thumb = 0, eq_has_thumb_pr = 0;
     int ox = WSZ_MAIN_X;
     int oy = WSZ_MAIN_Y;
     int i;
 
     snprintf(wsz_path, sizeof(wsz_path), "%s/%s", g_themes_root, wsz_name);
-    if (!file_exists_io(wsz_path)) {
+    arc = wsz_archive_open(wsz_path);
+    if (!arc) {
         theme_json_unload();
         theme_set(THEME_PAPER);
         refresh_app_covers();
@@ -1938,22 +1977,23 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
         return -1;
     }
 
-    /* Extract and decode Winamp 2.x sheets one by one */
-    wsz_load_surface_from_zip(wsz_path, "main.bmp",     &main_bmp);
-    wsz_load_surface_from_zip(wsz_path, "titlebar.bmp", &titlebar);
-    wsz_load_surface_from_zip(wsz_path, "eqmain.bmp",   &eqmain);
-    wsz_load_surface_from_zip(wsz_path, "pledit.bmp",   &pledit);
-    wsz_load_surface_from_zip(wsz_path, "cbuttons.bmp", &cbuttons);
-    wsz_load_surface_from_zip(wsz_path, "posbar.bmp",   &posbar);
-    wsz_load_surface_from_zip(wsz_path, "monoster.bmp", &monoster);
-    wsz_load_surface_from_zip(wsz_path, "playpaus.bmp", &playpaus);
-    wsz_load_surface_from_zip(wsz_path, "shufrep.bmp",  &shufrep);
-    wsz_load_surface_from_zip(wsz_path, "volume.bmp",   &volume);
-    wsz_load_surface_from_zip(wsz_path, "balance.bmp",  &balance);
-    if (!wsz_load_surface_from_zip(wsz_path, "numbers.bmp", &numbers))
-        wsz_load_surface_from_zip(wsz_path, "nums_ex.bmp", &numbers);
+    /* Extract and decode Winamp 2.x sheets from the single open archive (by stem) */
+    wsz_archive_load_image(arc, "main",     &main_bmp);
+    wsz_archive_load_image(arc, "titlebar", &titlebar);
+    wsz_archive_load_image(arc, "eqmain",   &eqmain);
+    wsz_archive_load_image(arc, "pledit",   &pledit);
+    wsz_archive_load_image(arc, "cbuttons", &cbuttons);
+    wsz_archive_load_image(arc, "posbar",   &posbar);
+    wsz_archive_load_image(arc, "monoster", &monoster);
+    wsz_archive_load_image(arc, "playpaus", &playpaus);
+    wsz_archive_load_image(arc, "shufrep",  &shufrep);
+    wsz_archive_load_image(arc, "volume",   &volume);
+    wsz_archive_load_image(arc, "balance",  &balance);
+    if (!wsz_archive_load_image(arc, "numbers", &numbers))
+        wsz_archive_load_image(arc, "nums_ex", &numbers);
 
     if (!main_bmp.px && !cbuttons.px && !pledit.px && !titlebar.px) {
+        wsz_archive_close(arc);
         wsz_free_surface(&main_bmp);
         wsz_free_surface(&titlebar);
         wsz_free_surface(&eqmain);
@@ -1973,8 +2013,9 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
         return -1;
     }
 
-    /* Load viscolor.txt, pledit.txt & text.bmp glyph color */
-    wsz_load_palette_from_zip(wsz_path, &main_bmp, &pal);
+    /* Load viscolor.txt, pledit.txt & text image color, then close archive */
+    wsz_archive_load_palette(arc, &main_bmp, &pal);
+    wsz_archive_close(arc);
 
     /* Ensure >= 75 luminance contrast for Marquee, kbps & kHz */
     marquee_col = pick_wsz_text_color(&main_bmp, 111, 24, 152, 13, pal.text_color, &pal);
@@ -1988,7 +2029,12 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
     lib_bg    = build_wsz_library_bg(&main_bmp, &titlebar, &pledit, &pal);
     thumb_tex = build_wsz_seek_thumb(&posbar, pal.mb_avg_color);
 
-    if (numbers.px && numbers.w >= 90 && numbers.h >= 13) {
+    if (has_eq_bmp) {
+        eq_tex = build_wsz_eq_sprites(&eqmain, &eq_has_on, &eq_has_sliders,
+                                      &eq_has_thumb, &eq_has_thumb_pr);
+    }
+
+    if (numbers.px && numbers.w >= 85 && numbers.h >= 11) {
         numbers_tex = register_generated_texture("_wsz_numbers",
                                                  wsz_surface_to_texture(&numbers));
     }
@@ -2022,9 +2068,15 @@ static int theme_wsz_load(const char *wsz_name, int is_hot_reload)
     format_wsz_display_name(wsz_name, g_custom.name, (int)sizeof(g_custom.name));
     strcpy(g_custom.author, "Winamp Classic");
     strcpy(g_custom.version, "2.x");
-    g_custom.is_wsz          = 1;
-    g_custom.wsz_numbers_tex = numbers_tex;
-    g_custom.wsz_sel_bg      = pal.pl_selected_bg;
+    g_custom.is_wsz                   = 1;
+    g_custom.wsz_numbers_tex          = numbers_tex;
+    g_custom.wsz_eq_tex               = eq_tex;
+    g_custom.wsz_eq_has_window        = has_eq_bmp;
+    g_custom.wsz_eq_has_on_led        = eq_has_on;
+    g_custom.wsz_eq_has_sliders       = eq_has_sliders;
+    g_custom.wsz_eq_has_thumb         = eq_has_thumb;
+    g_custom.wsz_eq_has_thumb_pressed = eq_has_thumb_pr;
+    g_custom.wsz_sel_bg               = pal.pl_selected_bg;
 
     init_screen_cfg_defaults(&g_custom.lib_cfg, base_th, g_custom.name);
     init_screen_cfg_defaults(&g_custom.rec_cfg, base_th, g_custom.name);
@@ -2371,6 +2423,16 @@ int theme_json_reload(void)
 int theme_json_is_active(void)
 {
     return g_json_active;
+}
+
+int theme_json_is_wsz(void)
+{
+    return g_json_active && g_custom.is_wsz;
+}
+
+int theme_json_wsz_has_eq(void)
+{
+    return g_json_active && g_custom.is_wsz && g_custom.wsz_eq_has_window;
 }
 
 const char *theme_json_active_folder(void)
@@ -3982,6 +4044,103 @@ void theme_json_render_nowplaying(float dt)
                             (float)(WSZ_MAIN_X + WSZ_SX(dig_rx[d])),
                             (float)(WSZ_MAIN_Y + WSZ_SY(26)),
                             (float)WSZ_SX(9), (float)WSZ_SY(13), 0xFFFFFFFFu);
+        }
+    }
+
+    /* Render live Winamp Equalizer sliders, ON LED, and EQ Focus highlight on eqmain.bmp */
+    if (g_custom.is_wsz && g_custom.wsz_eq_has_window) {
+        static const int band_x[11] = { 21, 78, 96, 114, 132, 150, 168, 186, 204, 222, 240 };
+        int preamp = 0;
+        int bands[AUDIO_EQ_BANDS];
+        int eq_on = (audio_get_eq() != EQ_OFF);
+        int c;
+
+        audio_eq_get_effective(&preamp, bands);
+
+        /* 1. Live ON LED at (14, 18, 26x12) */
+        if (g_custom.wsz_eq_tex && g_custom.wsz_eq_has_on_led) {
+            int on_sx = eq_on ? 69 : 10;
+            gfx_blit_sub_nn(g_custom.wsz_eq_tex,
+                            on_sx, 0, 26, 12,
+                            (float)(WSZ_EQ_X + WSZ_SX(14)),
+                            (float)(WSZ_EQ_Y + WSZ_SY(18)),
+                            (float)WSZ_SX(26), (float)WSZ_SY(12), 0xFFFFFFFFu);
+        }
+
+        /* 2. Live Preamp + 10 Band Sliders (track frame + 11x11 thumb) */
+        for (c = 0; c < 11; c++) {
+            int db = (c == 0) ? preamp : bands[c - 1];
+            int bx = band_x[c];
+            int by = 38;
+            int fr, ty;
+            int is_sel = (g_app.eq_edit_mode && g_app.eq_edit_col == c);
+
+            if (db < -12) db = -12;
+            if (db >  12) db =  12;
+            fr = ((db + 12) * 27 + 12) / 24;
+            if (fr < 0) fr = 0;
+            if (fr > 27) fr = 27;
+            ty = ((12 - db) * 51 + 12) / 24;
+            if (ty < 0) ty = 0;
+            if (ty > 51) ty = 51;
+
+            if (g_custom.wsz_eq_tex && g_custom.wsz_eq_has_sliders) {
+                int f_col = fr % 14;
+                int f_row = fr / 14;
+                int sx = 13 + f_col * 15;
+                int sy = 45 + f_row * 65;
+                gfx_blit_sub_nn(g_custom.wsz_eq_tex,
+                                sx, sy, 14, 63,
+                                (float)(WSZ_EQ_X + WSZ_SX(bx)),
+                                (float)(WSZ_EQ_Y + WSZ_SY(by)),
+                                (float)WSZ_SX(14), (float)WSZ_SY(63), 0xFFFFFFFFu);
+            }
+
+            if (g_custom.wsz_eq_tex && g_custom.wsz_eq_has_thumb) {
+                int th_sy = (is_sel && g_custom.wsz_eq_has_thumb_pressed) ? 57 : 45;
+                gfx_blit_sub_nn(g_custom.wsz_eq_tex,
+                                0, th_sy, 11, 11,
+                                (float)(WSZ_EQ_X + WSZ_SX(bx + 1)),
+                                (float)(WSZ_EQ_Y + WSZ_SY(by + ty)),
+                                (float)WSZ_SX(11), (float)WSZ_SY(11), 0xFFFFFFFFu);
+            }
+
+            if (is_sel) {
+                float hx = (float)(WSZ_EQ_X + WSZ_SX(bx) - 2);
+                float hy = (float)(WSZ_EQ_Y + WSZ_SY(by) - 2);
+                float hw = (float)(WSZ_SX(14) + 4);
+                float hh = (float)(WSZ_SY(63) + 4);
+                gfx_rect_outline(hx - 1.0f, hy - 1.0f, hw + 2.0f, hh + 2.0f,
+                                 1.0f, RGBA(0, 0, 0, 235));
+                gfx_rect_outline(hx, hy, hw, hh,
+                                 2.0f, RGBA(255, 255, 255, 255));
+            }
+        }
+
+        /* 3. Compact EQ Focus Mode readout pill in the EQ graph area */
+        if (g_app.eq_edit_mode) {
+            int col = g_app.eq_edit_col;
+            int db;
+            char rbuf[48];
+            int rx = WSZ_EQ_X + WSZ_SX(84);
+            int ry = WSZ_EQ_Y + WSZ_SY(16);
+            int rw = WSZ_SX(178);
+            int rh = WSZ_SY(18);
+            FontFace saved_face = text_current_face();
+
+            if (col < 0) col = 0;
+            if (col > AUDIO_EQ_BANDS) col = AUDIO_EQ_BANDS;
+            db = (col == 0) ? preamp : bands[col - 1];
+            snprintf(rbuf, sizeof(rbuf), "%s: %+ddB [%s]",
+                     (col == 0) ? "PRE" : audio_eq_band_label(col - 1),
+                     db, audio_eq_name());
+
+            gfx_quad((float)rx, (float)ry, (float)rw, (float)rh, RGBA(0, 0, 0, 220));
+            gfx_rect_outline((float)rx, (float)ry, (float)rw, (float)rh,
+                             1.0f, RGBA(255, 255, 255, 235));
+            text_set_face(FACE_WIN95);
+            text_put_clip(F_SM, rx + 4, ry + 3, RGBA(255, 255, 255, 255), rbuf, rw - 8);
+            text_set_face(saved_face);
         }
     }
 

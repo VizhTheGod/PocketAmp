@@ -31,17 +31,28 @@ typedef struct {
 uint32_t *wsz_decode_image(const unsigned char *data, size_t len,
                            int *out_w, int *out_h);
 
-/* Loads a single image file by basename (case-insensitive, ignoring any
- * leading directory prefix inside the .wsz ZIP archive) and decodes it
- * into out_surf. Returns 1 on success, 0 if not found or invalid. */
+typedef struct WszArchive WszArchive;
+
+/* Opens a .wsz ZIP archive once and caches its Central Directory in memory.
+ * Skips macOS junk entries (__MACOSX/ and ._*) automatically. */
+WszArchive *wsz_archive_open(const char *wsz_path);
+void        wsz_archive_close(WszArchive *arc);
+
+/* Loads a single image sheet by stem (ignoring extension) with priority:
+ * .bmp -> .png -> .jpg -> .jpeg. Returns 1 on success, 0 otherwise. */
+int  wsz_archive_load_image(WszArchive *arc, const char *stem,
+                            WszSurface *out_surf);
+
+/* Loads viscolor.txt, pledit.txt, and text image from an open WszArchive. */
+void wsz_archive_load_palette(WszArchive *arc, const WszSurface *main_bmp,
+                              WszPalette *out_pal);
+
+/* Legacy one-shot helpers (implemented via WszArchive) */
 int  wsz_load_surface_from_zip(const char *wsz_path, const char *basename_target,
                                WszSurface *out_surf);
 
 void wsz_free_surface(WszSurface *s);
 
-/* Loads and parses viscolor.txt and pledit.txt from a .wsz archive, falling
- * back to authentic Winamp 2.x defaults (or main.bmp average color) when a
- * file is omitted by the skin author. */
 void wsz_load_palette_from_zip(const char *wsz_path, const WszSurface *main_bmp,
                                WszPalette *out_pal);
 

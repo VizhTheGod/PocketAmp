@@ -147,11 +147,16 @@ static void publish_bands(const float *band)
 }
 
 /* -------------------------------------------------------------------------
- * 3-Band 32-bit Hardware Float Biquad IIR Equalizer (PSP Allegrex FPU)
- *   Band 0: Low-shelf  @   80 Hz (Bass)
- *   Band 1: Peaking EQ @ 1000 Hz, Q = 0.8f (Mid / Vocal)
- *   Band 2: High-shelf @ 8000 Hz (Treble)
+ * 10-Band 32-bit Hardware Float TDF-II Biquad Equalizer (PSP Allegrex FPU)
+ *   Winamp-standard bands: 60, 170, 310, 600, 1k, 3k, 6k, 12k, 14k, 16k Hz
+ *   Band 0:    Low-shelf
+ *   Bands 1-8: Peaking EQ (Q = 1.41f)
+ *   Band 9:    High-shelf (all freqs clamped <= 0.42f * rate)
+ *   Block-wise processing + active-band compaction + smooth peak limiter
  * ------------------------------------------------------------------------- */
+
+#define EQ_BLOCK_MAX   2048
+#define EQ_LIM_THRESH  0.92f
 
 typedef struct {
     float b0, b1, b2;
@@ -159,39 +164,73 @@ typedef struct {
 } BiquadCoeff;
 
 typedef struct {
-    float x1, x2;
-    float y1, y2;
+    float z1, z2;
 } BiquadState;
 
 typedef struct {
     const char *name;
-    float       bass_db;
-    float       mid_db;
-    float       treble_db;
-    float       preamp_db;
+    signed char bands[AUDIO_EQ_BANDS];
     float       stereo_side;
-    int         soft_limit;
 } EqPresetDef;
 
-static const EqPresetDef EQ_PRESETS[EQ_COUNT] = {
-    /* 0: OFF       */ { "OFF",       0.0f,  0.0f, 0.0f,  0.0f, 1.00f, 0 },
-    /* 1: HEAVY     */ { "HEAVY",     6.0f, -1.5f, 3.5f, -4.0f, 1.00f, 0 },
-    /* 2: POP       */ { "POP",       2.5f,  3.0f, 2.5f, -2.5f, 1.00f, 0 },
-    /* 3: JAZZ      */ { "JAZZ",      3.0f,  1.5f, 2.0f, -2.5f, 1.00f, 0 },
-    /* 4: UNIQUE    */ { "UNIQUE",    4.0f, -1.0f, 4.0f, -3.5f, 1.25f, 0 },
-    /* 5: MEGA BASS */ { "MEGA BASS", 8.0f, -1.0f, 1.5f, -5.0f, 1.00f, 1 }
+static const float EQ_FREQS[AUDIO_EQ_BANDS] = {
+    60.0f, 170.0f, 310.0f, 600.0f, 1000.0f,
+    3000.0f, 6000.0f, 12000.0f, 14000.0f, 16000.0f
 };
 
-static volatile int g_eq_preset      = EQ_OFF;
-static int          g_eq_active_pres = -1;
-static int          g_eq_active_rate = 0;
-static float        g_eq_preamp      = 1.0f;
-static BiquadCoeff  g_eq_coeff[3];
-static BiquadState  g_eq_state[2][3]; /* [channel L/R][band 0..2] */
+static const char *const EQ_BAND_LABELS[AUDIO_EQ_BANDS] = {
+    "60Hz", "170Hz", "310Hz", "600Hz", "1kHz",
+    "3kHz", "6kHz", "12kHz", "14kHz", "16kHz"
+};
+
+static const EqPresetDef EQ_PRESETS[EQ_COUNT] = {
+    /* 0: OFF       */ { "OFF",       {  0,  0,  0,  0,  0,  0,  0,  0,  0,  0 }, 1.00f },
+    /* 1: CUSTOM    */ { "CUSTOM",    {  0,  0,  0,  0,  0,  0,  0,  0,  0,  0 }, 1.00f },
+    /* 2: HEAVY     */ { "HEAVY",     {  6,  5,  2, -1, -2,  0,  2,  4,  5,  4 }, 1.00f },
+    /* 3: POP       */ { "POP",       {  2,  3,  2,  1,  2,  3,  2,  2,  3,  2 }, 1.00f },
+    /* 4: JAZZ      */ { "JAZZ",      {  3,  2,  1,  2,  1,  0,  1,  2,  3,  2 }, 1.00f },
+    /* 5: UNIQUE    */ { "UNIQUE",    {  4,  3,  0, -2, -1,  1,  3,  4,  4,  3 }, 1.22f },
+    /* 6: MEGA BASS */ { "MEGA BASS", {  9,  6, -2,  0,  0,  1,  2,  2,  1,  1 }, 1.00f },
+    /* 7: ROCK      */ { "ROCK",      {  5,  4,  2, -1, -2,  1,  3,  4,  5,  4 }, 1.00f }
+};
+
+static volatile int  g_eq_preset = EQ_OFF;
+static volatile int  g_eq_custom_preamp = 0;
+static volatile int  g_eq_custom_bands[AUDIO_EQ_BANDS] = { 0 };
+static volatile unsigned int g_eq_gen = 1;
+
+static int           g_eq_active_pres = -1;
+static int           g_eq_active_rate = 0;
+static unsigned int  g_eq_active_gen  = 0;
+static float         g_eq_preamp      = 1.0f;
+static float         g_eq_side_gain   = 1.0f;
+static int           g_eq_active_cnt  = 0;
+static int           g_eq_active_idx[AUDIO_EQ_BANDS];
+static BiquadCoeff   g_eq_coeff[AUDIO_EQ_BANDS];
+static BiquadState   g_eq_state[2][AUDIO_EQ_BANDS]; /* [channel L/R][band 0..9] */
+
+/* Peak Envelope Limiter state */
+static float         g_eq_lim_env = EQ_LIM_THRESH;
+static float         g_eq_lim_inv = 1.0f / EQ_LIM_THRESH;
+static float         g_eq_lim_att = 0.022f;
+static float         g_eq_lim_rel = 0.00038f;
+
+/* Block scratch buffers (16 KB total, PSP-1000 RAM safe) */
+static float         g_eq_bufL[EQ_BLOCK_MAX];
+static float         g_eq_bufR[EQ_BLOCK_MAX];
+
+static int eq_clamp_db(int db)
+{
+    if (db < -12) return -12;
+    if (db >  12) return  12;
+    return db;
+}
 
 static void eq_reset_state(void)
 {
     memset(g_eq_state, 0, sizeof(g_eq_state));
+    g_eq_lim_env = EQ_LIM_THRESH;
+    g_eq_lim_inv = 1.0f / EQ_LIM_THRESH;
 }
 
 static void biquad_calc_lowshelf(BiquadCoeff *c, float freq, int rate, float db_gain)
@@ -200,7 +239,7 @@ static void biquad_calc_lowshelf(BiquadCoeff *c, float freq, int rate, float db_
     float w0    = 2.0f * 3.14159265f * freq / (float)rate;
     float cosw  = cosf(w0);
     float sinw  = sinf(w0);
-    float alpha = sinw * 0.5f * 1.41421356f; /* S = 1.0f -> Q = 1/sqrt(2) */
+    float alpha = sinw * 0.5f * 1.41421356f;
     float sqA2a = 2.0f * sqrtf(A) * alpha;
     float a0    = (A + 1.0f) + (A - 1.0f) * cosw + sqA2a;
     float inv   = 1.0f / a0;
@@ -247,149 +286,197 @@ static void biquad_calc_highshelf(BiquadCoeff *c, float freq, int rate, float db
     c->a2 = ((A + 1.0f) - (A - 1.0f) * cosw - sqA2a) * inv;
 }
 
-static void eq_update_coeffs(int preset, int rate)
+static float eq_preset_auto_preamp_db(int preset)
 {
-    const EqPresetDef *p;
-    float treble_fc;
+    int b, max_boost = 0;
+    float p_db;
+    if (preset <= EQ_OFF || preset >= EQ_COUNT) return 0.0f;
+    if (preset == EQ_CUSTOM) return (float)g_eq_custom_preamp;
+    for (b = 0; b < AUDIO_EQ_BANDS; b++) {
+        int g = (int)EQ_PRESETS[preset].bands[b];
+        if (g > max_boost) max_boost = g;
+    }
+    p_db = -0.25f * (float)max_boost;
+    if (p_db < -2.5f) p_db = -2.5f;
+    return p_db;
+}
+
+static void eq_update_coeffs(int preset, int rate, unsigned int gen)
+{
+    float max_fc, preamp_db;
+    int b, active_cnt = 0;
 
     if (rate <= 0) rate = 44100;
     if (preset < 0 || preset >= EQ_COUNT) preset = EQ_OFF;
 
-    p = &EQ_PRESETS[preset];
-    g_eq_preamp = powf(10.0f, p->preamp_db / 20.0f);
+    max_fc = (float)rate * 0.42f;
+    preamp_db = eq_preset_auto_preamp_db(preset);
+    g_eq_preamp = powf(10.0f, preamp_db / 20.0f);
+    g_eq_side_gain = EQ_PRESETS[preset].stereo_side;
 
-    /* Keep high-shelf cutoff safely below Nyquist for low sample rates */
-    treble_fc = 8000.0f;
-    if (treble_fc > (float)rate * 0.42f)
-        treble_fc = (float)rate * 0.42f;
+    /* Limiter time constants: ~1 ms attack, ~60 ms release */
+    g_eq_lim_att = 1.0f - expf(-1.0f / (0.001f * (float)rate));
+    g_eq_lim_rel = 1.0f - expf(-1.0f / (0.060f * (float)rate));
 
-    biquad_calc_lowshelf (&g_eq_coeff[0],   80.0f, rate,        p->bass_db);
-    biquad_calc_peaking  (&g_eq_coeff[1], 1000.0f, rate, 0.8f,  p->mid_db);
-    biquad_calc_highshelf(&g_eq_coeff[2], treble_fc, rate,      p->treble_db);
+    for (b = 0; b < AUDIO_EQ_BANDS; b++) {
+        float db = (preset == EQ_CUSTOM)
+                   ? (float)g_eq_custom_bands[b]
+                   : (float)EQ_PRESETS[preset].bands[b];
+        if (fabsf(db) < 0.1f) {
+            /* Inactive band: skip in hot loop and clear its delay state */
+            g_eq_state[0][b].z1 = 0.0f; g_eq_state[0][b].z2 = 0.0f;
+            g_eq_state[1][b].z1 = 0.0f; g_eq_state[1][b].z2 = 0.0f;
+            continue;
+        }
+        {
+            float fc = EQ_FREQS[b];
+            if (fc > max_fc) fc = max_fc;
+            if (b == 0)
+                biquad_calc_lowshelf(&g_eq_coeff[b], fc, rate, db);
+            else if (b == AUDIO_EQ_BANDS - 1)
+                biquad_calc_highshelf(&g_eq_coeff[b], fc, rate, db);
+            else
+                biquad_calc_peaking(&g_eq_coeff[b], fc, rate, 1.41f, db);
+        }
+        g_eq_active_idx[active_cnt++] = b;
+    }
 
+    g_eq_active_cnt  = active_cnt;
     g_eq_active_pres = preset;
     g_eq_active_rate = rate;
-}
-
-static inline float eq_soft_limit_sample(float x)
-{
-    /* Soft-knee limiter above +/-26000.0f approaching +/-32767.0f asymptotically */
-    const float thresh = 26000.0f;
-    const float knee   = 6767.0f;
-    if (x > thresh) {
-        float ex = x - thresh;
-        x = thresh + (ex * knee) / (ex + knee);
-    } else if (x < -thresh) {
-        float ex = -x - thresh;
-        x = -thresh - (ex * knee) / (ex + knee);
-    }
-    return x;
+    g_eq_active_gen  = gen;
 }
 
 static void apply_eq_pcm(short *buf, int frames, int rate)
 {
     int preset = g_eq_preset;
-    const EqPresetDef *pdef;
-    BiquadCoeff c0, c1, c2;
-    BiquadState sL0, sL1, sL2, sR0, sR1, sR2;
-    float preamp, side_gain;
-    int do_widen, do_limit, i;
+    unsigned int gen = g_eq_gen;
+    float preamp_norm, side_gain;
+    int do_widen, active_cnt;
+    int offset = 0;
 
     if (!buf || frames <= 0) return;
     if (preset <= EQ_OFF || preset >= EQ_COUNT) return;
 
     if (rate <= 0) rate = 44100;
-    if (preset != g_eq_active_pres || rate != g_eq_active_rate)
-        eq_update_coeffs(preset, rate);
+    if (preset != g_eq_active_pres || rate != g_eq_active_rate || gen != g_eq_active_gen)
+        eq_update_coeffs(preset, rate, gen);
 
-    pdef      = &EQ_PRESETS[preset];
-    preamp    = g_eq_preamp;
-    side_gain = pdef->stereo_side;
-    do_widen  = (side_gain > 1.01f);
-    do_limit  = pdef->soft_limit;
+    active_cnt = g_eq_active_cnt;
+    side_gain  = g_eq_side_gain;
+    do_widen   = (side_gain > 1.01f);
 
-    c0 = g_eq_coeff[0];
-    c1 = g_eq_coeff[1];
-    c2 = g_eq_coeff[2];
+    if (active_cnt == 0 && !do_widen && fabsf(g_eq_preamp - 1.0f) < 0.001f)
+        return;
 
-    sL0 = g_eq_state[0][0]; sL1 = g_eq_state[0][1]; sL2 = g_eq_state[0][2];
-    sR0 = g_eq_state[1][0]; sR1 = g_eq_state[1][1]; sR2 = g_eq_state[1][2];
+    preamp_norm = g_eq_preamp * (1.0f / 32768.0f);
 
-    for (i = 0; i < frames; i++) {
-        float xL = (float)buf[2 * i]     * preamp;
-        float xR = (float)buf[2 * i + 1] * preamp;
-        float yL, yR;
-        int   outL, outR;
+    while (offset < frames) {
+        int chunk = frames - offset;
+        short *p = buf + offset * 2;
+        int i, k;
+        float env = g_eq_lim_env;
+        float inv_env = g_eq_lim_inv;
+        float att = g_eq_lim_att;
+        float rel = g_eq_lim_rel;
 
-        /* Band 0: Low-shelf (80 Hz) */
-        yL = c0.b0 * xL + c0.b1 * sL0.x1 + c0.b2 * sL0.x2 - c0.a1 * sL0.y1 - c0.a2 * sL0.y2;
-        sL0.x2 = sL0.x1; sL0.x1 = xL; sL0.y2 = sL0.y1; sL0.y1 = yL;
-        xL = yL;
+        if (chunk > EQ_BLOCK_MAX) chunk = EQ_BLOCK_MAX;
 
-        yR = c0.b0 * xR + c0.b1 * sR0.x1 + c0.b2 * sR0.x2 - c0.a1 * sR0.y1 - c0.a2 * sR0.y2;
-        sR0.x2 = sR0.x1; sR0.x1 = xR; sR0.y2 = sR0.y1; sR0.y1 = yR;
-        xR = yR;
+        /* 1. Convert PCM block once to normalized float scratch buffers */
+        for (i = 0; i < chunk; i++) {
+            g_eq_bufL[i] = (float)p[2 * i]     * preamp_norm;
+            g_eq_bufR[i] = (float)p[2 * i + 1] * preamp_norm;
+        }
 
-        /* Band 1: Peaking EQ (1000 Hz, Q = 0.8f) */
-        yL = c1.b0 * xL + c1.b1 * sL1.x1 + c1.b2 * sL1.x2 - c1.a1 * sL1.y1 - c1.a2 * sL1.y2;
-        sL1.x2 = sL1.x1; sL1.x1 = xL; sL1.y2 = sL1.y1; sL1.y1 = yL;
-        xL = yL;
+        /* 2. Run each active band across the full block (TDF-II in FPU regs) */
+        for (k = 0; k < active_cnt; k++) {
+            int b = g_eq_active_idx[k];
+            float b0 = g_eq_coeff[b].b0;
+            float b1 = g_eq_coeff[b].b1;
+            float b2 = g_eq_coeff[b].b2;
+            float a1 = g_eq_coeff[b].a1;
+            float a2 = g_eq_coeff[b].a2;
+            float z1, z2;
 
-        yR = c1.b0 * xR + c1.b1 * sR1.x1 + c1.b2 * sR1.x2 - c1.a1 * sR1.y1 - c1.a2 * sR1.y2;
-        sR1.x2 = sR1.x1; sR1.x1 = xR; sR1.y2 = sR1.y1; sR1.y1 = yR;
-        xR = yR;
+            z1 = g_eq_state[0][b].z1;
+            z2 = g_eq_state[0][b].z2;
+            for (i = 0; i < chunk; i++) {
+                float x = g_eq_bufL[i];
+                float y = b0 * x + z1;
+                z1 = b1 * x - a1 * y + z2;
+                z2 = b2 * x - a2 * y;
+                g_eq_bufL[i] = y;
+            }
+            if (fabsf(z1) < 1e-15f) z1 = 0.0f;
+            if (fabsf(z2) < 1e-15f) z2 = 0.0f;
+            g_eq_state[0][b].z1 = z1;
+            g_eq_state[0][b].z2 = z2;
 
-        /* Band 2: High-shelf (8000 Hz) */
-        yL = c2.b0 * xL + c2.b1 * sL2.x1 + c2.b2 * sL2.x2 - c2.a1 * sL2.y1 - c2.a2 * sL2.y2;
-        sL2.x2 = sL2.x1; sL2.x1 = xL; sL2.y2 = sL2.y1; sL2.y1 = yL;
+            z1 = g_eq_state[1][b].z1;
+            z2 = g_eq_state[1][b].z2;
+            for (i = 0; i < chunk; i++) {
+                float x = g_eq_bufR[i];
+                float y = b0 * x + z1;
+                z1 = b1 * x - a1 * y + z2;
+                z2 = b2 * x - a2 * y;
+                g_eq_bufR[i] = y;
+            }
+            if (fabsf(z1) < 1e-15f) z1 = 0.0f;
+            if (fabsf(z2) < 1e-15f) z2 = 0.0f;
+            g_eq_state[1][b].z1 = z1;
+            g_eq_state[1][b].z2 = z2;
+        }
 
-        yR = c2.b0 * xR + c2.b1 * sR2.x1 + c2.b2 * sR2.x2 - c2.a1 * sR2.y1 - c2.a2 * sR2.y2;
-        sR2.x2 = sR2.x1; sR2.x1 = xR; sR2.y2 = sR2.y1; sR2.y1 = yR;
-
-        /* Optional Mid/Side Stereo Widening (UNIQUE preset) */
+        /* 3. Optional Mid/Side Stereo Widening (UNIQUE preset) */
         if (do_widen) {
-            float mid  = 0.5f * (yL + yR);
-            float side = 0.5f * (yL - yR) * side_gain;
-            yL = mid + side;
-            yR = mid - side;
-        }
-
-        /* Soft-knee limiter for MEGA BASS, plus soft saturation near full-scale */
-        if (do_limit) {
-            yL = eq_soft_limit_sample(yL);
-            yR = eq_soft_limit_sample(yR);
-        } else {
-            const float sthresh = 29000.0f;
-            const float sknee   = 3767.0f;
-            if (yL > sthresh) {
-                float ex = yL - sthresh;
-                yL = sthresh + (ex * sknee) / (ex + sknee);
-            } else if (yL < -sthresh) {
-                float ex = -yL - sthresh;
-                yL = -sthresh - (ex * sknee) / (ex + sknee);
-            }
-            if (yR > sthresh) {
-                float ex = yR - sthresh;
-                yR = sthresh + (ex * sknee) / (ex + sknee);
-            } else if (yR < -sthresh) {
-                float ex = -yR - sthresh;
-                yR = -sthresh - (ex * sknee) / (ex + sknee);
+            for (i = 0; i < chunk; i++) {
+                float yL = g_eq_bufL[i];
+                float yR = g_eq_bufR[i];
+                float mid  = 0.5f * (yL + yR);
+                float side = 0.5f * (yL - yR) * side_gain;
+                g_eq_bufL[i] = mid + side;
+                g_eq_bufR[i] = mid - side;
             }
         }
 
-        outL = (int)yL;
-        outR = (int)yR;
-        if (outL >  32767) outL =  32767;
-        if (outL < -32768) outL = -32768;
-        if (outR >  32767) outR =  32767;
-        if (outR < -32768) outR = -32768;
+        /* 4. Smooth Peak Envelope Limiter (no per-sample division) + int16 pack */
+        for (i = 0; i < chunk; i++) {
+            float yL = g_eq_bufL[i];
+            float yR = g_eq_bufR[i];
+            float aL = (yL < 0.0f) ? -yL : yL;
+            float aR = (yR < 0.0f) ? -yR : yR;
+            float pk = (aL > aR) ? aL : aR;
+            float target = (pk > EQ_LIM_THRESH) ? pk : EQ_LIM_THRESH;
+            float gain;
+            int outL, outR;
 
-        buf[2 * i]     = (short)outL;
-        buf[2 * i + 1] = (short)outR;
+            env += ((target > env) ? att : rel) * (target - env);
+            if (env > 16.0f) env = 16.0f;
+            /* 1-step Newton-Raphson reciprocal update (zero division in hot loop) */
+            inv_env = inv_env * (2.0f - env * inv_env);
+            gain = EQ_LIM_THRESH * inv_env;
+            if (gain > 1.0f) gain = 1.0f;
+
+            yL *= gain;
+            yR *= gain;
+
+            outL = (int)(yL * 32767.0f);
+            outR = (int)(yR * 32767.0f);
+            if (outL >  32767) outL =  32767;
+            if (outL < -32768) outL = -32768;
+            if (outR >  32767) outR =  32767;
+            if (outR < -32768) outR = -32768;
+
+            p[2 * i]     = (short)outL;
+            p[2 * i + 1] = (short)outR;
+        }
+
+        if (env < EQ_LIM_THRESH) env = EQ_LIM_THRESH;
+        g_eq_lim_env = env;
+        g_eq_lim_inv = 1.0f / env;
+
+        offset += chunk;
     }
-
-    g_eq_state[0][0] = sL0; g_eq_state[0][1] = sL1; g_eq_state[0][2] = sL2;
-    g_eq_state[1][0] = sR0; g_eq_state[1][1] = sR1; g_eq_state[1][2] = sR2;
 }
 
 void audio_set_eq(int preset)
@@ -397,6 +484,7 @@ void audio_set_eq(int preset)
     if (preset < 0 || preset >= EQ_COUNT)
         preset = EQ_OFF;
     g_eq_preset = preset;
+    g_eq_gen++;
 }
 
 int audio_get_eq(void)
@@ -412,14 +500,110 @@ int audio_cycle_eq(int dir)
     next = (cur + dir) % EQ_COUNT;
     if (next < 0) next += EQ_COUNT;
     g_eq_preset = next;
+    g_eq_gen++;
     return next;
+}
+
+const char *audio_eq_preset_name(int preset)
+{
+    if (preset < 0 || preset >= EQ_COUNT) preset = EQ_OFF;
+    return EQ_PRESETS[preset].name;
 }
 
 const char *audio_eq_name(void)
 {
+    return audio_eq_preset_name(g_eq_preset);
+}
+
+static void eq_promote_to_custom(void)
+{
+    int cur = g_eq_preset;
+    int b;
+    if (cur == EQ_CUSTOM) return;
+    if (cur > EQ_OFF && cur < EQ_COUNT) {
+        float auto_p = eq_preset_auto_preamp_db(cur);
+        g_eq_custom_preamp = eq_clamp_db((int)(auto_p >= 0.0f ? (auto_p + 0.5f) : (auto_p - 0.5f)));
+        for (b = 0; b < AUDIO_EQ_BANDS; b++)
+            g_eq_custom_bands[b] = (int)EQ_PRESETS[cur].bands[b];
+    }
+    g_eq_preset = EQ_CUSTOM;
+}
+
+int audio_eq_get_preamp(void)
+{
+    return g_eq_custom_preamp;
+}
+
+void audio_eq_set_preamp(int db)
+{
+    eq_promote_to_custom();
+    g_eq_custom_preamp = eq_clamp_db(db);
+    g_eq_gen++;
+}
+
+int audio_eq_get_band(int band)
+{
+    if (band < 0 || band >= AUDIO_EQ_BANDS) return 0;
+    return g_eq_custom_bands[band];
+}
+
+void audio_eq_set_band(int band, int db)
+{
+    if (band < 0 || band >= AUDIO_EQ_BANDS) return;
+    eq_promote_to_custom();
+    g_eq_custom_bands[band] = eq_clamp_db(db);
+    g_eq_gen++;
+}
+
+void audio_eq_get_effective(int *out_preamp_db, int out_bands[AUDIO_EQ_BANDS])
+{
     int p = g_eq_preset;
+    int b;
     if (p < 0 || p >= EQ_COUNT) p = EQ_OFF;
-    return EQ_PRESETS[p].name;
+    if (out_preamp_db) {
+        if (p == EQ_CUSTOM) {
+            *out_preamp_db = g_eq_custom_preamp;
+        } else if (p == EQ_OFF) {
+            *out_preamp_db = 0;
+        } else {
+            float ap = eq_preset_auto_preamp_db(p);
+            *out_preamp_db = eq_clamp_db((int)(ap >= 0.0f ? (ap + 0.5f) : (ap - 0.5f)));
+        }
+    }
+    if (out_bands) {
+        for (b = 0; b < AUDIO_EQ_BANDS; b++) {
+            out_bands[b] = (p == EQ_CUSTOM)
+                           ? g_eq_custom_bands[b]
+                           : (int)EQ_PRESETS[p].bands[b];
+        }
+    }
+}
+
+void audio_eq_set_custom_all(int preamp_db, const int bands[AUDIO_EQ_BANDS])
+{
+    int b;
+    g_eq_custom_preamp = eq_clamp_db(preamp_db);
+    if (bands) {
+        for (b = 0; b < AUDIO_EQ_BANDS; b++)
+            g_eq_custom_bands[b] = eq_clamp_db(bands[b]);
+    }
+    g_eq_gen++;
+}
+
+void audio_eq_reset_custom(void)
+{
+    int b;
+    g_eq_custom_preamp = 0;
+    for (b = 0; b < AUDIO_EQ_BANDS; b++)
+        g_eq_custom_bands[b] = 0;
+    g_eq_preset = EQ_CUSTOM;
+    g_eq_gen++;
+}
+
+const char *audio_eq_band_label(int band)
+{
+    if (band < 0 || band >= AUDIO_EQ_BANDS) return "PRE";
+    return EQ_BAND_LABELS[band];
 }
 
 static void analyze_pcm(const short *buf, int frames, float *lp, float *lpb)

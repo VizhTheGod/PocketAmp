@@ -7,13 +7,17 @@ typedef enum {
     AUDIO_PAUSED
 } AudioState;
 
+#define AUDIO_EQ_BANDS 10
+
 typedef enum {
     EQ_OFF = 0,
+    EQ_CUSTOM,
     EQ_HEAVY,
     EQ_POP,
     EQ_JAZZ,
     EQ_UNIQUE,
     EQ_MEGABASS,
+    EQ_ROCK,
     EQ_COUNT
 } AudioEqPreset;
 
@@ -24,6 +28,16 @@ void        audio_set_eq(int preset);
 int         audio_get_eq(void);
 int         audio_cycle_eq(int dir);
 const char *audio_eq_name(void);
+const char *audio_eq_preset_name(int preset);
+
+int         audio_eq_get_preamp(void);
+void        audio_eq_set_preamp(int db);
+int         audio_eq_get_band(int band);
+void        audio_eq_set_band(int band, int db);
+void        audio_eq_get_effective(int *out_preamp_db, int out_bands[AUDIO_EQ_BANDS]);
+void        audio_eq_set_custom_all(int preamp_db, const int bands[AUDIO_EQ_BANDS]);
+void        audio_eq_reset_custom(void);
+const char *audio_eq_band_label(int band);
 
 void audio_play_file(const char *path, int total_sec);
 void audio_pause(void);

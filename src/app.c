@@ -14,6 +14,7 @@
 #include "viz.h"
 #include "favorites.h"
 #include "theme_json.h"
+#include "scrobbler.h"
 
 App g_app;
 unsigned int g_pressed = 0;
@@ -292,6 +293,7 @@ void start_play(int index, int go_nowplaying, int animate)
 
     g_app.np_index = index;
     g_app.scrub_dir = 0;
+    scrobbler_on_track_start(&r->tracks[index], r);
     audio_play_file(r->tracks[index].path, r->tracks[index].duration_sec);
 
     /* Playlists show each song's own embedded art, so reload the cover per
@@ -507,6 +509,7 @@ void handle_auto_advance(void)
 {
     if (!audio_finished()) return;
     audio_clear_finished();
+    scrobbler_on_track_finish();
     if (!g_app.play_rec || g_app.play_rec->track_count <= 0) return;
 
     if (g_app.repeat_mode == REPEAT_ONE) {

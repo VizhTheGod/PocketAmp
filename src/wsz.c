@@ -175,9 +175,72 @@ static unsigned char *extract_at_local_header(SceUID fd,
     return NULL;
 }
 
-static unsigned char *wsz_extract_entry(const char *wsz_path,
-                                        const char *basename_target,
-                                        size_t *out_len)
+static int str_contains_ci(const char *hay, const char *needle)
+{
+    size_t nlen;
+    if (!hay || !needle || !needle[0]) return 0;
+    nlen = strlen(needle);
+    for (; *hay; hay++) {
+        if (strncasecmp(hay, needle, nlen) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static int is_macos_junk_entry(const char *full_path, const char *base)
+{
+    if (!base || !base[0]) return 1;
+    if (base[0] == '.' && base[1] == '_') return 1;
+    if (full_path &&
+        (str_contains_ci(full_path, "__MACOSX/") ||
+         str_contains_ci(full_path, "__MACOSX\\")))
+        return 1;
+    return 0;
+}
+
+typedef struct {
+    char     base[64];
+    uint32_t lh_off;
+    uint16_t method;
+    uint32_t comp_sz;
+    uint32_t uncomp_sz;
+} WszZipEntry;
+
+struct WszArchive {
+    SceUID       fd;
+    SceOff       file_sz;
+    WszZipEntry *entries;
+    int          count;
+    int          cap;
+};
+
+static void wsz_arc_push(WszArchive *arc, const char *full_path,
+                         uint32_t lh_off, uint16_t method,
+                         uint32_t comp_sz, uint32_t uncomp_sz)
+{
+    const char *base = entry_basename(full_path);
+    WszZipEntry *e;
+    if (is_macos_junk_entry(full_path, base))
+        return;
+    if (arc->count >= arc->cap) {
+        int ncap = (arc->cap > 0) ? (arc->cap * 2) : 64;
+        WszZipEntry *na;
+        if (ncap > 2048) return;
+        na = (WszZipEntry *)realloc(arc->entries, (size_t)ncap * sizeof(WszZipEntry));
+        if (!na) return;
+        arc->entries = na;
+        arc->cap = ncap;
+    }
+    e = &arc->entries[arc->count++];
+    strncpy(e->base, base, sizeof(e->base) - 1);
+    e->base[sizeof(e->base) - 1] = '\0';
+    e->lh_off    = lh_off;
+    e->method    = method;
+    e->comp_sz   = comp_sz;
+    e->uncomp_sz = uncomp_sz;
+}
+
+WszArchive *wsz_archive_open(const char *wsz_path)
 {
     SceUID fd;
     SceOff file_sz;
@@ -185,11 +248,10 @@ static unsigned char *wsz_extract_entry(const char *wsz_path,
     unsigned char *tail_buf = NULL;
     int32_t eocd_pos = -1;
     int32_t i;
-    unsigned char *result = NULL;
+    WszArchive *arc;
+    int parsed_cd = 0;
 
-    if (out_len) *out_len = 0;
-    if (!wsz_path || !wsz_path[0] || !basename_target || !basename_target[0])
-        return NULL;
+    if (!wsz_path || !wsz_path[0]) return NULL;
 
     fd = sceIoOpen(wsz_path, PSP_O_RDONLY, 0777);
     if (fd < 0) return NULL;
@@ -200,29 +262,30 @@ static unsigned char *wsz_extract_entry(const char *wsz_path,
         return NULL;
     }
 
+    arc = (WszArchive *)calloc(1, sizeof(WszArchive));
+    if (!arc) {
+        sceIoClose(fd);
+        return NULL;
+    }
+    arc->fd      = fd;
+    arc->file_sz = file_sz;
+
     /* 1. Locate End of Central Directory (EOCD) in the last 65KB */
     tail_sz = (file_sz > 65557) ? 65557u : (uint32_t)file_sz;
     tail_buf = (unsigned char *)malloc(tail_sz);
-    if (!tail_buf) {
-        sceIoClose(fd);
-        return NULL;
-    }
-
-    sceIoLseek(fd, file_sz - (SceOff)tail_sz, PSP_SEEK_SET);
-    if (sceIoRead(fd, tail_buf, (SceSize)tail_sz) != (int)tail_sz) {
-        free(tail_buf);
-        sceIoClose(fd);
-        return NULL;
-    }
-
-    for (i = (int32_t)tail_sz - 22; i >= 0; i--) {
-        if (rd_u32(tail_buf + i) == 0x06054B50u) {
-            eocd_pos = i;
-            break;
+    if (tail_buf) {
+        sceIoLseek(fd, file_sz - (SceOff)tail_sz, PSP_SEEK_SET);
+        if (sceIoRead(fd, tail_buf, (SceSize)tail_sz) == (int)tail_sz) {
+            for (i = (int32_t)tail_sz - 22; i >= 0; i--) {
+                if (rd_u32(tail_buf + i) == 0x06054B50u) {
+                    eocd_pos = i;
+                    break;
+                }
+            }
         }
     }
 
-    if (eocd_pos >= 0) {
+    if (eocd_pos >= 0 && tail_buf) {
         uint16_t cd_entries = rd_u16(tail_buf + eocd_pos + 10);
         uint32_t cd_size    = rd_u32(tail_buf + eocd_pos + 12);
         uint32_t cd_offset  = rd_u32(tail_buf + eocd_pos + 16);
@@ -243,7 +306,6 @@ static unsigned char *wsz_extract_entry(const char *wsz_path,
                         uint32_t comp_sz, uncomp_sz, lh_off;
                         char name_buf[256];
                         uint16_t copy_len;
-                        const char *base;
 
                         if (rd_u32(cd_buf + pos) != 0x02014B50u)
                             break;
@@ -264,16 +326,10 @@ static unsigned char *wsz_extract_entry(const char *wsz_path,
                         memcpy(name_buf, cd_buf + pos + 46, copy_len);
                         name_buf[copy_len] = '\0';
 
-                        base = entry_basename(name_buf);
-                        if (base[0] && strcasecmp(base, basename_target) == 0) {
-                            result = extract_at_local_header(fd, lh_off, method,
-                                                             comp_sz, uncomp_sz,
-                                                             out_len);
-                            break;
-                        }
-
+                        wsz_arc_push(arc, name_buf, lh_off, method, comp_sz, uncomp_sz);
                         pos += 46u + (uint32_t)fn_len + (uint32_t)ex_len + (uint32_t)cm_len;
                     }
+                    parsed_cd = (arc->count > 0);
                 }
                 free(cd_buf);
             }
@@ -283,8 +339,8 @@ static unsigned char *wsz_extract_entry(const char *wsz_path,
         tail_buf = NULL;
     }
 
-    /* 2. Fallback: Sequential Local File Header scan if Central Dir was non-standard */
-    if (!result) {
+    /* 2. Fallback: Single sequential Local File Header scan if Central Dir was non-standard */
+    if (!parsed_cd) {
         uint32_t pos = 0;
         while ((SceOff)(pos + 30) < file_sz) {
             unsigned char lhdr[30];
@@ -292,7 +348,6 @@ static unsigned char *wsz_extract_entry(const char *wsz_path,
             uint32_t comp_sz, uncomp_sz;
             char name_buf[256];
             uint16_t copy_len;
-            const char *base;
 
             if (sceIoLseek(fd, (SceOff)pos, PSP_SEEK_SET) < 0) break;
             if (sceIoRead(fd, lhdr, 30) != 30) break;
@@ -312,19 +367,95 @@ static unsigned char *wsz_extract_entry(const char *wsz_path,
             if (sceIoRead(fd, name_buf, copy_len) != (int)copy_len) break;
             name_buf[copy_len] = '\0';
 
-            base = entry_basename(name_buf);
-            if (base[0] && strcasecmp(base, basename_target) == 0) {
-                result = extract_at_local_header(fd, pos, method,
-                                                 comp_sz, uncomp_sz, out_len);
-                break;
-            }
-
+            wsz_arc_push(arc, name_buf, pos, method, comp_sz, uncomp_sz);
             pos += 30u + (uint32_t)fn_len + (uint32_t)ex_len + comp_sz;
         }
     }
 
-    sceIoClose(fd);
-    return result;
+    return arc;
+}
+
+void wsz_archive_close(WszArchive *arc)
+{
+    if (!arc) return;
+    if (arc->fd >= 0) sceIoClose(arc->fd);
+    free(arc->entries);
+    free(arc);
+}
+
+static unsigned char *wsz_arc_extract_exact(WszArchive *arc,
+                                            const char *basename_target,
+                                            size_t *out_len)
+{
+    int i;
+    if (out_len) *out_len = 0;
+    if (!arc || !basename_target || !basename_target[0]) return NULL;
+    for (i = 0; i < arc->count; i++) {
+        if (strcasecmp(arc->entries[i].base, basename_target) == 0) {
+            return extract_at_local_header(arc->fd,
+                                           arc->entries[i].lh_off,
+                                           arc->entries[i].method,
+                                           arc->entries[i].comp_sz,
+                                           arc->entries[i].uncomp_sz,
+                                           out_len);
+        }
+    }
+    return NULL;
+}
+
+/* Match entry filename by stem (ignoring extension) with priority:
+ *   1 = .bmp, 2 = .png, 3 = .jpg, 4 = .jpeg, 0 = no match */
+static int wsz_image_ext_priority(const char *filename, const char *stem, size_t stem_len)
+{
+    const char *dot;
+    size_t flen;
+    if (!filename || !stem || stem_len == 0) return 0;
+    dot = strrchr(filename, '.');
+    if (!dot) return 0;
+    flen = (size_t)(dot - filename);
+    if (flen != stem_len) return 0;
+    if (strncasecmp(filename, stem, stem_len) != 0) return 0;
+
+    if (strcasecmp(dot, ".bmp")  == 0) return 1;
+    if (strcasecmp(dot, ".png")  == 0) return 2;
+    if (strcasecmp(dot, ".jpg")  == 0) return 3;
+    if (strcasecmp(dot, ".jpeg") == 0) return 4;
+    return 0;
+}
+
+static unsigned char *wsz_arc_extract_image_stem(WszArchive *arc,
+                                                 const char *stem_or_name,
+                                                 size_t *out_len)
+{
+    const char *dot;
+    size_t stem_len;
+    int best_idx = -1;
+    int best_prio = 99;
+    int i;
+
+    if (out_len) *out_len = 0;
+    if (!arc || !stem_or_name || !stem_or_name[0]) return NULL;
+
+    dot = strrchr(stem_or_name, '.');
+    stem_len = dot ? (size_t)(dot - stem_or_name) : strlen(stem_or_name);
+    if (stem_len == 0) return NULL;
+
+    for (i = 0; i < arc->count; i++) {
+        int prio = wsz_image_ext_priority(arc->entries[i].base, stem_or_name, stem_len);
+        if (prio > 0 && prio < best_prio) {
+            best_prio = prio;
+            best_idx  = i;
+            if (best_prio == 1) break; /* .bmp is top priority */
+        }
+    }
+
+    if (best_idx < 0) return NULL;
+    return extract_at_local_header(arc->fd,
+                                   arc->entries[best_idx].lh_off,
+                                   arc->entries[best_idx].method,
+                                   arc->entries[best_idx].comp_sz,
+                                   arc->entries[best_idx].uncomp_sz,
+                                   out_len);
 }
 
 /* -------------------------------------------------------------------------
@@ -798,8 +929,8 @@ uint32_t *wsz_decode_image(const unsigned char *data, size_t len,
  * Load Decoded Surface by Basename (and free raw buffer immediately)
  * ------------------------------------------------------------------------- */
 
-int wsz_load_surface_from_zip(const char *wsz_path, const char *basename_target,
-                              WszSurface *out_surf)
+int wsz_archive_load_image(WszArchive *arc, const char *stem,
+                           WszSurface *out_surf)
 {
     size_t raw_len = 0;
     unsigned char *raw;
@@ -811,7 +942,7 @@ int wsz_load_surface_from_zip(const char *wsz_path, const char *basename_target,
     out_surf->h  = 0;
     out_surf->px = NULL;
 
-    raw = wsz_extract_entry(wsz_path, basename_target, &raw_len);
+    raw = wsz_arc_extract_image_stem(arc, stem, &raw_len);
     if (!raw) return 0;
 
     px = wsz_decode_image(raw, raw_len, &w, &h);
@@ -827,6 +958,23 @@ int wsz_load_surface_from_zip(const char *wsz_path, const char *basename_target,
     out_surf->h  = h;
     out_surf->px = px;
     return 1;
+}
+
+int wsz_load_surface_from_zip(const char *wsz_path, const char *basename_target,
+                              WszSurface *out_surf)
+{
+    WszArchive *arc;
+    int ok;
+    if (!out_surf) return 0;
+    out_surf->w  = 0;
+    out_surf->h  = 0;
+    out_surf->px = NULL;
+
+    arc = wsz_archive_open(wsz_path);
+    if (!arc) return 0;
+    ok = wsz_archive_load_image(arc, basename_target, out_surf);
+    wsz_archive_close(arc);
+    return ok;
 }
 
 void wsz_free_surface(WszSurface *s)
@@ -1058,8 +1206,8 @@ static int compute_rect_avg_luma(const WszSurface *s, int rx, int ry, int rw, in
     return (cnt > 0) ? (int)(sum / cnt) : def_luma;
 }
 
-void wsz_load_palette_from_zip(const char *wsz_path, const WszSurface *main_bmp,
-                               WszPalette *out_pal)
+void wsz_archive_load_palette(WszArchive *arc, const WszSurface *main_bmp,
+                              WszPalette *out_pal)
 {
     int i, marquee_bg_luma;
     size_t len = 0;
@@ -1083,14 +1231,14 @@ void wsz_load_palette_from_zip(const char *wsz_path, const WszSurface *main_bmp,
     out_pal->pl_selected_bg = RGBA(0x00, 0x00, 0xC6, 255); /* #0000C6 */
 
     /* 3. Load viscolor.txt if present */
-    txt = wsz_extract_entry(wsz_path, "viscolor.txt", &len);
+    txt = wsz_arc_extract_exact(arc, "viscolor.txt", &len);
     if (txt) {
         parse_viscolor_txt((const char *)txt, out_pal);
         free(txt);
     }
 
     /* 4. Load pledit.txt if present */
-    txt = wsz_extract_entry(wsz_path, "pledit.txt", &len);
+    txt = wsz_arc_extract_exact(arc, "pledit.txt", &len);
     if (txt) {
         parse_pledit_txt((const char *)txt, out_pal);
         free(txt);
@@ -1100,10 +1248,10 @@ void wsz_load_palette_from_zip(const char *wsz_path, const WszSurface *main_bmp,
     marquee_bg_luma = compute_rect_avg_luma(main_bmp, 111, 24, 152, 13, 0);
     out_pal->text_color = out_pal->pl_normal;
 
-    /* 6. Extract high-contrast glyph stroke color from text.bmp (ignoring text_bg) */
+    /* 6. Extract high-contrast glyph stroke color from text.(bmp/png/jpg) */
     {
         WszSurface text_bmp = {0};
-        if (wsz_load_surface_from_zip(wsz_path, "text.bmp", &text_bmp) &&
+        if (wsz_archive_load_image(arc, "text", &text_bmp) &&
             text_bmp.px && text_bmp.w > 0 && text_bmp.h > 0) {
             uint32_t text_bg = text_bmp.px[0];
             int best_votes = -1;
@@ -1157,6 +1305,14 @@ void wsz_load_palette_from_zip(const char *wsz_path, const WszSurface *main_bmp,
                                   : RGBA(255, 255, 255, 255);
         }
     }
+}
+
+void wsz_load_palette_from_zip(const char *wsz_path, const WszSurface *main_bmp,
+                               WszPalette *out_pal)
+{
+    WszArchive *arc = wsz_archive_open(wsz_path);
+    wsz_archive_load_palette(arc, main_bmp, out_pal);
+    wsz_archive_close(arc);
 }
 
 /* -------------------------------------------------------------------------
@@ -1308,19 +1464,48 @@ Texture *wsz_surface_to_texture(const WszSurface *s)
 {
     Texture *t;
     int x, y;
+    int dw, dh;
 
-    if (!s || !s->px || s->w <= 0 || s->h <= 0 || s->w > 512 || s->h > 512)
+    if (!s || !s->px || s->w <= 0 || s->h <= 0)
         return NULL;
 
-    t = tex_create(s->w, s->h);
+    dw = s->w;
+    dh = s->h;
+    if (dw > 512 || dh > 512) {
+        if (dw >= dh) {
+            dh = (dh * 512 + dw / 2) / dw;
+            dw = 512;
+        } else {
+            dw = (dw * 512 + dh / 2) / dh;
+            dh = 512;
+        }
+        if (dw < 1) dw = 1;
+        if (dh < 1) dh = 1;
+    }
+
+    t = tex_create(dw, dh);
     if (!t) return NULL;
 
-    for (y = 0; y < s->h; y++) {
-        memcpy(t->data + (size_t)y * t->tw,
-               s->px + (size_t)y * s->w,
-               (size_t)s->w * 4);
-        if (t->w < t->tw)
-            t->data[y * t->tw + t->w] = t->data[y * t->tw + (t->w - 1)];
+    if (dw == s->w && dh == s->h) {
+        for (y = 0; y < dh; y++) {
+            memcpy(t->data + (size_t)y * t->tw,
+                   s->px + (size_t)y * s->w,
+                   (size_t)dw * 4);
+            if (t->w < t->tw)
+                t->data[y * t->tw + t->w] = t->data[y * t->tw + (t->w - 1)];
+        }
+    } else {
+        for (y = 0; y < dh; y++) {
+            int sy = (y * s->h) / dh;
+            const uint32_t *srow = s->px + (size_t)sy * s->w;
+            uint32_t *drow = t->data + (size_t)y * t->tw;
+            for (x = 0; x < dw; x++) {
+                int sx = (x * s->w) / dw;
+                drow[x] = srow[sx];
+            }
+            if (t->w < t->tw)
+                drow[t->w] = drow[t->w - 1];
+        }
     }
     if (t->h < t->th) {
         for (x = 0; x < t->w; x++)

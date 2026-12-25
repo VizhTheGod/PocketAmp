@@ -29,7 +29,7 @@
 
 #define SET_W        284
 #define SET_DUR      0.22f
-#define SET_ROWS     9
+#define SET_ROWS     10
 #define SET_VIS_ROWS 6
 #define SET_ROW_H    22
 
@@ -546,6 +546,12 @@ static void settings_cycle_eq(int dir)
     config_save();
 }
 
+static void settings_toggle_scrobble(void)
+{
+    g_app.scrobble_enabled = !g_app.scrobble_enabled;
+    config_save();
+}
+
 #define TH_VIS_ROWS 9
 #define TH_ROW_H    21
 
@@ -562,7 +568,7 @@ static void set_row(int idx, int px, int y, const char *key, const char *val)
         kc = vc = TH.sel_ink;
         if (idx == 0 || idx == 1)
             snprintf(buf, sizeof(buf), "%s >", val);
-        else if (idx == 8)
+        else if (idx == 9)
             snprintf(buf, sizeof(buf), "%s", val);
         else
             snprintf(buf, sizeof(buf), "< %s >", val);
@@ -775,8 +781,9 @@ static void draw_settings(void)
                                      (text_current_face() == FACE_PIXEL) ? "PIXELIFY"   : "PLEX MONO";
     keys[5] = "COVER";     vals[5] = image_dither() ? "DITHERED" : "ORIGINAL";
     keys[6] = "VIEW";      vals[6] = libview_current() == LIBVIEW_SHELF ? "SHELF" : "LIST";
-    keys[7] = "SOUND";     vals[7] = audio_eq_name();
-    keys[8] = "RELOAD";    vals[8] = "PRESS X";
+    keys[7] = "EQUALIZER"; vals[7] = audio_eq_name();
+    keys[8] = "SCROBBLE";  vals[8] = g_app.scrobble_enabled ? "ON" : "OFF";
+    keys[9] = "RELOAD";    vals[9] = "PRESS X";
 
     gfx_clip(px, list_y, SET_W, list_h);
     for (i = 0; i < SET_ROWS; i++) {
@@ -1014,7 +1021,9 @@ void scr_library(void)
         return;
     }
 
-    if (g_app.settings_open) {
+    if (g_app.eq_edit_mode) {
+        eq_focus_input(dt);
+    } else if (g_app.settings_open) {
         if (g_app.theme_list_open) {
             int total = theme_json_list_count();
             if (PRESSED(PSP_CTRL_CIRCLE)) {
@@ -1091,7 +1100,20 @@ void scr_library(void)
                 } else if (g_app.settings_sel == 6) {
                     settings_toggle_view();
                 } else if (g_app.settings_sel == 7) {
-                    settings_cycle_eq(dir);
+                    if (PRESSED(PSP_CTRL_CROSS)) {
+                        g_app.settings_open = 0;
+                        g_app.eq_edit_mode  = 1;
+                        g_app.eq_rep_dir    = 0;
+                        if (playback_active() && theme_json_is_wsz() && theme_json_wsz_has_eq()) {
+                            goto_nowplaying();
+                            g_app.eq_edit_mode = 1;
+                            return;
+                        }
+                    } else {
+                        settings_cycle_eq(dir);
+                    }
+                } else if (g_app.settings_sel == 8) {
+                    settings_toggle_scrobble();
                 } else {
                     settings_reload_theme();
                 }
@@ -1271,4 +1293,5 @@ void scr_library(void)
     if (g_app.tree_menu_open)          draw_tree_menu();
     if (g_app.settings_anim > 0.001f)  draw_settings();
     if (g_app.controls_anim > 0.001f)  controls_draw(g_app.controls_anim);
+    if (g_app.eq_edit_mode)            eq_focus_draw_overlay();
 }

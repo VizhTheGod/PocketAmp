@@ -79,6 +79,13 @@ typedef struct {
     int       controls_open;
     float     controls_anim;
 
+    int       eq_edit_mode;
+    int       eq_edit_col;
+    float     eq_rep_t;
+    int       eq_rep_dir;
+
+    int       scrobble_enabled;
+
     float        time;
     unsigned int btn_prev;
 } App;
@@ -93,6 +100,9 @@ extern unsigned int g_held;
 void scr_library(void);
 void scr_record(void);
 void scr_nowplaying(void);
+
+void eq_focus_input(float dt);
+void eq_focus_draw_overlay(void);
 
 LibView libview_current(void);
 void    libview_set(LibView v);

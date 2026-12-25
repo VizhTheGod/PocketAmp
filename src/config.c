@@ -62,10 +62,16 @@ static int read_kv_str(const char *buf, const char *key, char *out, int outsz)
 void config_load(void)
 {
     SceUID fd = sceIoOpen(g_cfg_path, PSP_O_RDONLY, 0777);
-    char buf[384];
+    char buf[512];
     char ctheme[64];
     char cwp[64];
+    char eqb_str[96];
     int n, v;
+    int eq_preamp = 0;
+    int eq_bands[AUDIO_EQ_BANDS];
+    int has_eq_custom = 0;
+
+    memset(eq_bands, 0, sizeof(eq_bands));
 
     if (fd < 0) {
         theme_json_load("vinyl_card", 0);
@@ -86,8 +92,26 @@ void config_load(void)
         image_set_dither(v);
     if (read_kv(buf, "view=", &v) && (v == LIBVIEW_LIST || v == LIBVIEW_SHELF))
         libview_set((LibView)v);
+    if (read_kv(buf, "eq_preamp=", &v)) {
+        eq_preamp = v;
+        has_eq_custom = 1;
+    }
+    if (read_kv_str(buf, "eq_bands=", eqb_str, sizeof(eqb_str))) {
+        const char *p = eqb_str;
+        int b = 0;
+        while (*p && b < AUDIO_EQ_BANDS) {
+            eq_bands[b++] = atoi(p);
+            while (*p && *p != ',') p++;
+            if (*p == ',') p++;
+        }
+        has_eq_custom = 1;
+    }
+    if (has_eq_custom)
+        audio_eq_set_custom_all(eq_preamp, eq_bands);
     if (read_kv(buf, "eq=", &v) && v >= 0 && v < EQ_COUNT)
         audio_set_eq(v);
+    if (read_kv(buf, "scrobble=", &v))
+        g_app.scrobble_enabled = (v != 0) ? 1 : 0;
     if (read_kv_str(buf, "custom_theme=", ctheme, sizeof(ctheme)))
         theme_json_load(ctheme, 0);
     if (read_kv_str(buf, "wallpaper=", cwp, sizeof(cwp)))
@@ -103,13 +127,22 @@ void config_load(void)
 
 void config_save(void)
 {
-    char buf[320];
+    char buf[512];
     int len = snprintf(buf, sizeof(buf),
                        "theme=%d\nfont=%d\ncover=%d\nview=%d\neq=%d\n"
+                       "eq_preamp=%d\neq_bands=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n"
+                       "scrobble=%d\n"
                        "custom_theme=%s\nwallpaper=%s\nbg_dim=%d\naccent=%d\nrepeat=%d\n",
                        (int)theme_current(), (int)text_current_face(),
                        image_dither(), (int)libview_current(),
                        audio_get_eq(),
+                       audio_eq_get_preamp(),
+                       audio_eq_get_band(0), audio_eq_get_band(1),
+                       audio_eq_get_band(2), audio_eq_get_band(3),
+                       audio_eq_get_band(4), audio_eq_get_band(5),
+                       audio_eq_get_band(6), audio_eq_get_band(7),
+                       audio_eq_get_band(8), audio_eq_get_band(9),
+                       g_app.scrobble_enabled ? 1 : 0,
                        theme_json_active_folder(),
                        gfx_wallpaper_config_str(),
                        gfx_bg_dim(),

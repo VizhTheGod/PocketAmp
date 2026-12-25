@@ -15,6 +15,7 @@
 #include "config.h"
 #include "metacache.h"
 #include "favorites.h"
+#include "scrobbler.h"
 
 PSP_MODULE_INFO("PocketAmp", 0, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
@@ -74,6 +75,7 @@ int main(int argc, char *argv[])
     gfx_wallpaper_init(argc > 0 ? argv[0] : 0);
     config_init(argc > 0 ? argv[0] : 0);
     config_load();
+    scrobbler_init(argc > 0 ? argv[0] : 0);
     metacache_init(argc > 0 ? argv[0] : 0);
     metacache_load();
     favorites_init(argc > 0 ? argv[0] : 0);
@@ -103,6 +105,7 @@ int main(int argc, char *argv[])
         }
 
         g_app.time += gfx_dt();
+        scrobbler_update(gfx_dt());
         handle_auto_advance();
 
         theme_json_apply_screen((int)g_app.screen);
@@ -117,6 +120,7 @@ int main(int argc, char *argv[])
         gfx_end_frame();
     }
 
+    scrobbler_flush();
     audio_shutdown();
 #if LYRICS_ENABLED
     lyrics_free(&g_app.lyrics);
